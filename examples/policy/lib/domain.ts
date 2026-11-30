@@ -1,5 +1,5 @@
 import * as $ from "ts-macros"
-import type { ExprStatement, ReturnStatement } from "ts-macros/ir"
+import type { BindingBuilder, ExprStatement, ReturnStatement } from "ts-macros/ir"
 import { fieldsOf, hostCall, literalOf, nodesOf } from "./ast.ts"
 import { Expr, Policy } from "./policy.ts"
 
@@ -34,7 +34,7 @@ export interface Credential<C extends DomainConfig> {
 }
 
 type Step = Exclude<$.NonLoopStatement, ReturnStatement>
-type Const<A> = ReturnType<typeof $.const<$.Expr<A>>>
+type Const<A> = BindingBuilder<A, "const">
 
 /** the builders and rule macros of one company's vocabulary */
 export interface Domain<C extends DomainConfig> {
@@ -70,15 +70,15 @@ type Held = { worker: string; kind: string; expiresAt: string } | null
 type Vocabulary = string | number | boolean | null | undefined
 
 const build = <C extends DomainConfig>(config: C) => {
-  const placement = () => $.const("placement", $.call(host.placement))
-  const find = (query: { worker: $.In<string>; kind: string }) => $.const("evidence", $.call(host.findEvidence, query))
-  const validAt = (evidence: $.Expr<Held>, at: $.In<string>) => $.const("valid", $.call(host.validAt, evidence, at))
-  const require = (requirement: string) => $.do($.call(host.require, requirement))
+  const placement = () => $.const("placement", host.placement())
+  const find = (query: { worker: $.In<string>; kind: string }) => $.const("evidence", host.findEvidence(query))
+  const validAt = (evidence: $.Expr<Held>, at: $.In<string>) => $.const("valid", host.validAt(evidence, at))
+  const require = (requirement: string) => $.do(host.require(requirement))
 
   function* requireFor(jobs: readonly string[], requirement: string) {
     const subject = yield* placement()
     for (const job of jobs) {
-      yield* $.if(Expr.eq(Expr.prop(subject, "job"), job), function*() {
+      yield* $.if(Expr.eq(subject.job, job), function*() {
         yield* require(requirement)
       })
     }
@@ -86,10 +86,10 @@ const build = <C extends DomainConfig>(config: C) => {
 
   function* requireUnlessEvidence({ jobs, evidence, requirement }: { jobs: readonly string[]; evidence: string; requirement: string }) {
     const subject = yield* placement()
-    const held = yield* find({ worker: Expr.prop(subject, "workerId"), kind: evidence })
-    const valid = yield* validAt(held, Expr.prop(subject, "startsAt"))
+    const held = yield* find({ worker: subject.workerId, kind: evidence })
+    const valid = yield* validAt(held, subject.startsAt)
     for (const job of jobs) {
-      yield* $.if(Expr.and(Expr.eq(Expr.prop(subject, "job"), job), Expr.not(valid)), function*() {
+      yield* $.if(Expr.and(Expr.eq(subject.job, job), Expr.not(valid)), function*() {
         yield* require(requirement)
       })
     }
@@ -100,7 +100,7 @@ const build = <C extends DomainConfig>(config: C) => {
     for (const state of config.states) {
       const requirement = table[state]
       if (requirement === undefined) continue
-      yield* $.if(Expr.eq(Expr.prop(subject, "state"), state), function*() {
+      yield* $.if(Expr.eq(subject.state, state), function*() {
         yield* require(requirement)
       })
     }
@@ -126,9 +126,9 @@ const build = <C extends DomainConfig>(config: C) => {
     placement,
     evidence: { find, validAt },
     require,
-    today: () => $.const("today", $.call(host.today)),
-    worker: () => $.const("worker", $.call(host.worker)),
-    assign: (task: string) => $.do($.call(host.assign, task)),
+    today: () => $.const("today", host.today()),
+    worker: () => $.const("worker", host.worker()),
+    assign: (task: string) => $.do(host.assign(task)),
     when: $.if,
     requireFor,
     requireUnlessEvidence,

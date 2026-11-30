@@ -13,11 +13,14 @@ export type {
   ExternalExpr,
   GenericSignature,
   Index,
+  Indexed,
   Instantiation,
   LiteralExpr,
+  Metadata,
   ObjectExpr,
   ObjectExprFields,
   Param,
+  Projected,
   Prop,
   Ref,
   TemplateExpr,
@@ -38,6 +41,7 @@ export type {
 } from "./guard.ts"
 export type { BindingId, ValueBinding } from "./node.ts"
 export type { Program } from "./program.ts"
+export { type Expression, type Handle, type NodeOf, nodeOf } from "./proxy.ts"
 export { bindingNames, validateScopes } from "./scope.ts"
 export type {
   AssignStatement,

@@ -1,5 +1,6 @@
 import type { Block } from "./block.ts"
 import {
+  type AnyExpr,
   type AnyParams,
   type ArrayExpr,
   type CheckLiftable,
@@ -8,13 +9,13 @@ import {
   type Expr,
   type FnRef,
   type Lift,
-  lift,
+  type Metadata,
   type ParamBindings,
-  type Ref,
   ref,
   type SignatureType,
 } from "./expr.ts"
 import { type Checked, type FailedCheck, freshBindingId, isType, makeStatement, makeType, type Node, type ValueBinding } from "./node.ts"
+import { type Callback, type Handle, isHandle, liftNode, type Ref } from "./proxy.ts"
 import type { NonLoopStatement, Phase, ReturnValue, Statement } from "./statement.ts"
 import * as Type from "./types/index.ts"
 import { bindingType, type ConstType, type IsFresh, isFresh, signatureType, type WidenFresh, type WidenReturn } from "./typing.ts"
@@ -30,7 +31,6 @@ export interface BindingDeclaration extends ValueBinding {
 
 type Mutability<Kind extends BindingKind> = Kind extends "let" ? true : false
 
-type Metadata = Type.Type<any> | undefined
 // These nodes retain their descriptor when used as initializers. A fresh ref
 // can widen an entire object or array, including its literal fields.
 type InferredMetadata<E, Kind extends BindingKind> =
@@ -57,18 +57,18 @@ export class BindingBuilder<A = unknown, Kind extends BindingKind = "let", Fresh
     this.declaration = declaration
   }
 
-  *[Symbol.iterator](): Generator<BindingDeclaration, Ref<A, Mutability<Kind>, Fresh> & { readonly type: T }, unknown> {
+  *[Symbol.iterator](): Generator<BindingDeclaration, Ref<A, Mutability<Kind>, Fresh, [], T>, unknown> {
     const { annotation, expr, id, nameHint, kind, type } = this.declaration
     yield makeStatement(this.declaration)
     const fresh = kind === "const-declaration" && annotation === undefined && expr !== undefined && isFresh(expr)
-    return ref(id, nameHint, type, (kind === "let-declaration") as Mutability<Kind>, fresh as Fresh) as Ref<A, Mutability<Kind>, Fresh> & {
-      readonly type: T
-    }
+    return ref<A, Mutability<Kind>, Fresh, T>(id, nameHint, type, (kind === "let-declaration") as Mutability<Kind>, fresh as Fresh)
   }
 }
 
 type CheckInit<Annotation, A> = [A] extends [Annotation] ? [] : ["the initializer", A, "is not assignable to the annotation", Annotation]
-type CheckUnannotated<E> = [Lift<E>] extends [ArrayExpr<[]>] ? ["an empty-array initializer needs an annotation"] : []
+// A known non-array node needs neither a structural lift proof nor an empty-array check.
+type NonArrayExpr = Expr & { readonly kind: Exclude<AnyExpr["kind"], "array"> }
+type CheckUnannotated<N> = [N] extends [{ readonly kind: "array"; readonly elements: [] }] ? ["an empty-array initializer needs an annotation"] : []
 
 const declare = (
   kind: BindingDeclaration["kind"],
@@ -90,10 +90,11 @@ const declare = (
 }
 
 function let_<T extends Type.Type<any>>(name: string, annotation: T): BindingBuilder<Type.TypeDenotes<T>, "let", false, T>
+function let_<N extends NonArrayExpr>(name: string, init: Handle<N>): BindingBuilder<WidenFresh<N>, "let", false, InferredMetadata<N, "let">>
 function let_<const E>(
   name: string,
   init: E,
-  ..._check: [...CheckLiftable<E>, ...CheckUnannotated<E>]
+  ..._check: [...CheckLiftable<E>, ...CheckUnannotated<Lift<E>>]
 ): BindingBuilder<WidenFresh<Lift<E>>, "let", false, InferredMetadata<Lift<E>, "let">>
 function let_<T extends Type.Type<any>, const E>(
   name: string,
@@ -103,15 +104,19 @@ function let_<T extends Type.Type<any>, const E>(
 ): BindingBuilder<Type.TypeDenotes<T>, "let", false, T>
 function let_(name: string, initOrAnnotation: unknown, annotation?: unknown): BindingBuilder<any, "let", false> {
   if (annotation === undefined && isType(initOrAnnotation)) return declare("let-declaration", name, undefined, initOrAnnotation)
-  const expr = lift(initOrAnnotation as never)
+  const expr = liftNode(initOrAnnotation)
   const note = annotation as Type.Type<any> | undefined
   return declare("let-declaration", name, expr, note)
 }
 
+function const_<N extends NonArrayExpr>(
+  name: string,
+  init: Handle<N>,
+): BindingBuilder<ConstType<N>, "const", IsFresh<N>, InferredMetadata<N, "const">>
 function const_<const E>(
   name: string,
   init: E,
-  ..._check: [...CheckLiftable<E>, ...CheckUnannotated<E>]
+  ..._check: [...CheckLiftable<E>, ...CheckUnannotated<Lift<E>>]
 ): BindingBuilder<ConstType<Lift<E>>, "const", IsFresh<Lift<E>>, InferredMetadata<Lift<E>, "const">>
 function const_<T extends Type.Type<any>, const E>(
   name: string,
@@ -120,7 +125,7 @@ function const_<T extends Type.Type<any>, const E>(
   ..._check: [...CheckLiftable<E>, ...CheckInit<Type.TypeDenotes<T>, ContextualValue<Lift<E>>>]
 ): BindingBuilder<Type.TypeDenotes<T>, "const", false, T>
 function const_(name: string, init: unknown, annotation?: unknown): BindingBuilder<any, "const", any> {
-  return declare("const-declaration", name, lift(init as never), annotation as Type.Type<any> | undefined)
+  return declare("const-declaration", name, liftNode(init), annotation as Type.Type<any> | undefined)
 }
 
 export type FunctionImpl<Params extends AnyParams> = (
@@ -179,14 +184,17 @@ export class FunctionBuilder<
 
   *[Symbol.iterator](): Generator<
     PendingFunction<Params, Return, TypeParams>,
-    FnRef<Params, Return, TypeParams> & { readonly type: SignatureType<Declared> },
+    FnRef<Params, Return, TypeParams, SignatureType<Declared>>,
     unknown
   > {
     yield makeStatement(this.declaration)
     const { id, nameHint, params, returnType, typeParams } = this.declaration
-    return ref(id, nameHint, signatureType(params, returnType), false, false, typeParams) as unknown as FnRef<Params, Return, TypeParams> & {
-      readonly type: SignatureType<Declared>
-    }
+    return ref(id, nameHint, signatureType(params, returnType), false, false, typeParams) as unknown as FnRef<
+      Params,
+      Return,
+      TypeParams,
+      SignatureType<Declared>
+    >
   }
 }
 
@@ -212,9 +220,10 @@ export type ImplReturn<Declared extends Type.Type<any> | undefined, Final, Yield
     : WidenReturn<Lift<Final> | ReturnValue<Yields>>
   : Type.TypeDenotes<Exclude<Declared, undefined>>
 
-type FunctionBody<Args extends unknown[], Yields, Final> =
+type FunctionBody<Args extends unknown[], Yields, Final> = Callback<
   | ((...args: Args) => Generator<Yields, Final, unknown>)
   | ((...args: Args) => Final & ([Final] extends [Generator] ? never : unknown))
+>
 
 export interface FnSpec<
   Params extends AnyParams,
@@ -291,6 +300,7 @@ export type AnyFnSpec =
   | GenericFnSpec<Type.AnyTypeParams, AnyParams, Type.Type<any> | undefined, NonLoopStatement, any>
 
 export const functionSpec = (spec: AnyFnSpec) => {
+  if (isHandle(spec.body)) throw new TypeError("A function body runs in stage 1. Call the stage-2 function inside the body callback.")
   if ("typeParams" in spec) {
     const types = typeParamBindings(spec.typeParams)
     return {

@@ -3,7 +3,7 @@ import { test } from "node:test"
 
 import * as $ from "ts-macros"
 import { emitTs } from "ts-macros/emit"
-import { type AnyType, type BuiltFunction, fieldOf, type Instantiation, type TypeRef } from "ts-macros/ir"
+import { type AnyType, type BuiltFunction, fieldOf, type Instantiation, nodeOf, type TypeRef } from "ts-macros/ir"
 import { lub, sameType, substitute, widen } from "../src/types/algebra.ts"
 import type { Abstract, Generic, LogicalDenote, Op, Substitute, Variable } from "../src/types/core.ts"
 import type { AnyTypeParams, Primitive } from "../src/types/nodes.ts"
@@ -297,13 +297,13 @@ test("reading a field gives the field's type, without its modifiers", () => {
     yield* fn("getId", {
       params: [$.param("rec", Rec)],
       body: function*({ rec }) {
-        return $.prop(rec, "id")
+        return rec.id
       },
     })
     yield* fn("getNick", {
       params: [$.param("rec", Rec)],
       body: function*({ rec }) {
-        const nick = $.prop(rec, "nick")
+        const nick = rec.nick
         expectTypeOf<$.Denotes<typeof nick>>().toEqualTypeOf<any>()
         return nick
       },
@@ -644,7 +644,7 @@ test("Instantiate substitutes through operator nodes at runtime", () => {
         return value as never
       },
     })
-    instantiated = $.instantiate(keys, $.Object({ a: $.Number }))
+    instantiated = nodeOf($.instantiate(keys, $.Object({ a: $.Number })))
     return null
   })
   const signature = instantiated.type as $.Function

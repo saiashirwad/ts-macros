@@ -54,9 +54,9 @@ export const program = $.build(function*() {
     },
   })
 
-  const label = yield* $.const("label", $.call(Classify, 93))
-  const total = yield* $.const("total", $.call(SumUntil, 50))
-  const big = yield* $.const("big", $.call(FirstBig, [3, 11, 7]))
+  const label = yield* $.const("label", Classify(93))
+  const total = yield* $.const("total", SumUntil(50))
+  const big = yield* $.const("big", FirstBig([3, 11, 7]))
 
   return { label, total, big }
 })

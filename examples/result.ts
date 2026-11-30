@@ -24,7 +24,7 @@ export const program = $.build(function*() {
     },
   })
 
-  const outcome = yield* $.const("outcome", $.call(Parse, "hello"))
+  const outcome = yield* $.const("outcome", Parse("hello"))
 
   return outcome
 })

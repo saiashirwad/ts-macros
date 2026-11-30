@@ -77,7 +77,7 @@ export const lower = (plan: QueryPlan, table: Table) => {
         ),
       )
       : row
-  const push = (array: $.Expr<Row[]>, item: $.Expr<Row>) => $.do($.call($.prop(array, "push"), item))
+  const push = (array: $.Expr<Row[]>, item: $.Expr<Row>) => $.do(array.push(item))
 
   return $.build(function*() {
     return yield* $.fn("query", {
@@ -101,7 +101,7 @@ export const lower = (plan: QueryPlan, table: Table) => {
             }
             yield* push(out, project(row))
             if (plan.limit !== null) {
-              yield* $.if($.gte($.prop(out, "length"), plan.limit), function*() {
+              yield* $.if($.gte(out.length, plan.limit), function*() {
                 yield* $.break()
               })
             }
@@ -143,9 +143,9 @@ export const lower = (plan: QueryPlan, table: Table) => {
               }
             }, 0),
         })
-        yield* $.do($.call($.prop(matched, "sort"), comparator))
-        const end = plan.limit === null ? $.prop(matched, "length") : plan.offset + plan.limit
-        const page = yield* $.const("page", $.call($.prop(matched, "slice"), plan.offset, end), $.Array(Row))
+        yield* $.do(matched.sort(comparator))
+        const end = plan.limit === null ? matched.length : plan.offset + plan.limit
+        const page = yield* $.const("page", matched.slice(plan.offset, end), $.Array(Row))
         if (!select) return page
         const result = yield* $.const("result", $.array(), $.Array(Output))
         yield* $.forOf("row", page, function*(row) {

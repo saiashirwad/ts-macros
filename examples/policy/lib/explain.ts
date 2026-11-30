@@ -1,5 +1,4 @@
-import type * as $ from "ts-macros"
-import type { Statement } from "ts-macros/ir"
+import type { Expr, Statement } from "ts-macros/ir"
 import { asExpr, definitions, fieldsOf, hostCall, literalOf } from "./ast.ts"
 import type { Policy } from "./policy.ts"
 
@@ -21,7 +20,7 @@ export const explain = (policy: Policy): string[] => {
   const defs = definitions(policy)
   const lines: string[] = []
 
-  const phrase = (input: $.Expr<any>): string => {
+  const phrase = (input: Expr<any>): string => {
     const node = asExpr(input)
     switch (node.kind) {
       case "literal":
@@ -33,7 +32,7 @@ export const explain = (policy: Policy): string[] => {
       case "unary":
         return `it is not true that ${phrase(node.operand)}`
       case "binary": {
-        const nested = (side: $.Expr<any>) => (asExpr(side).kind === "binary" ? `(${phrase(side)})` : phrase(side))
+        const nested = (side: Expr<any>) => (asExpr(side).kind === "binary" ? `(${phrase(side)})` : phrase(side))
         return `${nested(node.left)} ${words.get(node.op) ?? node.op} ${nested(node.right)}`
       }
       case "call": {

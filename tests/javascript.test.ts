@@ -87,8 +87,8 @@ test("generic declarations and instantiated arrow callees emit runnable JavaScri
         return value
       },
     })
-    yield* $.const("first", $.call($.instantiate(fn, $.Number), 3))
-    yield* $.const("second", $.call($.instantiate(identity, $.Number), 4))
+    yield* $.const("first", $.instantiate(fn, $.Number)(3))
+    yield* $.const("second", $.instantiate(identity, $.Number)(4))
     return null
   })
   assert.equal(
@@ -158,7 +158,7 @@ test("JavaScript does not render erased parameter, return, annotation, or argume
         return input
       },
     })
-    yield* $.const("result", $.call($.instantiate(fn, erased), 2))
+    yield* $.const("result", $.instantiate(fn, erased)(2))
     yield* $.const(
       "typed",
       $.arrow({
@@ -177,7 +177,7 @@ test("JavaScript does not render erased parameter, return, annotation, or argume
 test("namespace imports execute in emitted ESM", async () => {
   const path = $.external<{ basename: (path: string) => string }>("path", { from: "node:path" })
   const program = $.build(function*() {
-    yield* $.const("result", $.call($.prop(path, "basename"), "/tmp/example.txt"))
+    yield* $.const("result", path.basename("/tmp/example.txt"))
     return null
   })
   const source = emitJs(program)
@@ -190,15 +190,15 @@ test("external imports retain collision diagnostics and freshen local bindings",
   const first = $.external<{ value: number }>("shared", { from: "first-module" })
   const second = $.external<{ value: number }>("shared", { from: "second-module" })
   const collision = $.build(function*() {
-    yield* $.do($.prop(first, "value"))
-    yield* $.do($.prop(second, "value"))
+    yield* $.do(first.value)
+    yield* $.do(second.value)
     return null
   })
   assert.throws(() => emitJs(collision), /import local "shared" refers to both "first-module" and "second-module"/)
 
   const renamed = $.build(function*() {
     const local = yield* $.const("shared", 2, $.Number)
-    yield* $.const("result", $.add(local, $.prop(first, "value")))
+    yield* $.const("result", $.add(local, first.value))
     return null
   })
   assert.equal(

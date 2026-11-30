@@ -34,6 +34,7 @@ const repro = () => {
     return yield* $.fn("actual", {
       params: [$.param("a", $.Number), $.param(name, $.String)],
       body: function*({ a }) {
+        // @ts-expect-error a write cannot satisfy both parameter types
         yield* $.assign(a, "oops")
         return a
       },

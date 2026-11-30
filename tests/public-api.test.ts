@@ -7,6 +7,7 @@ import { test } from "node:test"
 
 import * as $ from "ts-macros"
 import { emitTs } from "ts-macros/emit"
+import { nodeOf } from "ts-macros/ir"
 import type { Inferred } from "../src/types/core.ts"
 import { expectTypeOf } from "./typing.ts"
 
@@ -27,13 +28,13 @@ test("lowercase expressions stay distinct from capitalized type nodes", () => {
   expectTypeOf<$.Denotes<typeof object>>().toEqualTypeOf<{ value: number }>()
   expectTypeOf<$.Denotes<typeof external>>().toEqualTypeOf<Date>()
 
-  assert.equal(number.kind, "literal")
-  assert.equal(string.kind, "literal")
-  assert.equal(boolean.kind, "literal")
-  assert.equal(nil.value, null)
-  assert.equal(array.kind, "array")
-  assert.equal(object.kind, "object")
-  assert.equal(external.kind, "external")
+  assert.equal(nodeOf(number).kind, "literal")
+  assert.equal(nodeOf(string).kind, "literal")
+  assert.equal(nodeOf(boolean).kind, "literal")
+  assert.equal(nodeOf(nil).value, null)
+  assert.equal(nodeOf(array).kind, "array")
+  assert.equal(nodeOf(object).kind, "object")
+  assert.equal(nodeOf(external).kind, "external")
   assert.equal($.Number.name, "number")
   assert.equal($.String.name, "string")
   assert.equal($.Boolean.name, "boolean")
@@ -44,6 +45,7 @@ test("lowercase expressions stay distinct from capitalized type nodes", () => {
 
   for (
     const name of [
+      "call",
       "Decl",
       "Expr",
       "FFI",
@@ -133,8 +135,18 @@ test("another package can emit declarations for exported authoring fragments usi
       [
         "import * as $ from \"ts-macros\"",
         "export const saved = $.const(\"saved\", { text: \"hello\", other: $.undefined })",
+        "export const row = $.external(\"row\", $.Object({ label: $.String, pair: $.Tuple($.Number, $.String) }))",
+        "type Tree = { child: Tree; value: number }",
+        "export const child = $.external<Tree>(\"tree\").child",
+        "export const opaque = $.external<unknown>(\"opaque\")",
+        "export const label = row.label",
+        "export const first = row.pair[0]",
+        "export const upper = label.toUpperCase()",
+        "export const values = $.array(first, row.pair[0])",
+        "export const read = $.index(values, 0)",
+        "export const write = $.assign(row.pair[0], 1)",
         "const next = $.external(\"next\", $.Function([], $.Unknown))",
-        "export const branch = $.if($.isTypeof($.call(next), \"object\").and($.notNullish), function*(value) { yield* $.return(value) })",
+        "export const branch = $.if($.isTypeof(next(), \"object\").and($.notNullish), function*(value) { yield* $.return(value) })",
         "export const program = $.build(function*() { return yield* saved })",
       ].join("\n"),
     )

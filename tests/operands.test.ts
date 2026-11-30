@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import * as $ from "ts-macros"
+import { nodeOf } from "ts-macros/ir"
 import type { BuiltFunction } from "ts-macros/ir"
 import { binary } from "../src/expr.ts"
 import { typeOf } from "./typing.ts"
@@ -14,7 +15,7 @@ test("bigint arithmetic has bigint denotations and attached types", () => {
         for (const op of ["+", "-", "*", "/", "%"] as const) {
           const expression = binary(op, a, b)
           typeOf(expression).is<bigint>()
-          assert.equal(expression.type, $.BigInt)
+          assert.equal(nodeOf(expression).type, $.BigInt)
         }
         typeOf($.lt(a, 1)).is<boolean>()
         typeOf($.add("x", a)).is<string>()

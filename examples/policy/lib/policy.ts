@@ -18,7 +18,6 @@ export interface Policy {
 }
 
 export const Expr = {
-  prop: $.prop,
   add: $.add,
   sub: $.sub,
   and: $.and,

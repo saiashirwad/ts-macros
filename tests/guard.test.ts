@@ -3,6 +3,7 @@ import { test } from "node:test"
 
 import * as $ from "ts-macros"
 import { emitJs, emitTs } from "ts-macros/emit"
+import { type BindingId, nodeOf } from "ts-macros/ir"
 import { paramBindings } from "../src/expr.ts"
 import type { Typeof } from "../src/guard.ts"
 import type { GuardBuilder, IfBuilder } from "../src/statement.ts"
@@ -18,8 +19,8 @@ test("guarded if introduces a fresh annotated const without retyping the subject
         yield* $.if($.isTypeof(input, "string"), function*(narrowed) {
           assertType<Equal<$.Denotes<typeof narrowed>, string>>()
           expectTypeOf<$.Denotes<typeof input>>().toEqualTypeOf<unknown>()
-          assert.notEqual(input.id, narrowed.id)
-          assert.equal(narrowed.mutable, false)
+          assert.notEqual(nodeOf(input).id, nodeOf(narrowed).id)
+          assert.equal(nodeOf(narrowed).mutable, false)
           yield* $.return(narrowed)
         })
         return "fallback"
@@ -71,7 +72,7 @@ test("a guarded property is read once, and else branches stay unnarrowed", () =>
     return yield* $.fn("read", {
       params: [$.param("row", $.Object({ value: $.Unknown }))],
       body: function*({ row }) {
-        yield* $.if($.isTypeof($.prop(row, "value"), "string"), function*(value) {
+        yield* $.if($.isTypeof(row.value, "string"), function*(value) {
           yield* $.return(value)
         }, "text").elseIf(false, function*() {
           yield* $.return(false)
@@ -119,7 +120,7 @@ test("a guarded else-if evaluates its subject only when reached and passes the c
       body: function*({ skip, next }) {
         yield* $.if(skip, function*() {
           yield* $.return(false)
-        }).elseIf($.isTypeof($.call(next), "string"), function*(text) {
+        }).elseIf($.isTypeof(next(), "string"), function*(text) {
           assertType<Equal<$.Denotes<typeof text>, string>>()
           yield* $.return(text)
         }, "text").else(function*(rest) {
@@ -158,7 +159,7 @@ test("notNullish saves calls once before testing and aliasing", () => {
     return yield* $.fn("read", {
       params: [$.param("next", $.Function([], $.Unknown))],
       body: function*({ next }) {
-        yield* $.if($.notNullish($.call(next)), function*(value) {
+        yield* $.if($.notNullish(next()), function*(value) {
           assertType<Equal<$.Denotes<typeof value>, {}>>()
           yield* $.return(value)
         }, "value")
@@ -212,7 +213,7 @@ test("isArray retains readonly alternatives and initializes mixed aliases withou
       body: function*({ input }) {
         yield* $.if($.isArray(input).and($.notNullish), function*(items) {
           assertType<Equal<$.Denotes<typeof items>, readonly number[] | string[]>>()
-          assert.ok(sameType(items.type!, $.Union($.ReadonlyArray($.Number), $.Array($.String))))
+          assert.ok(sameType(nodeOf(items).type!, $.Union($.ReadonlyArray($.Number), $.Array($.String))))
           yield* $.return(items)
         }, "items")
         return false
@@ -236,7 +237,7 @@ test("typeof function emits Function for unknown and retains callable union memb
       body: function*({ input }) {
         yield* $.if($.isTypeof(input, "function"), function*(callable) {
           assertType<Equal<$.Denotes<typeof callable>, Typeof<unknown, "function">>>()
-          assert.ok(sameType(callable.type!, $.External("Function")))
+          assert.ok(sameType(nodeOf(callable).type!, $.External("Function")))
           yield* $.return(callable)
         }, "callable")
         return false
@@ -262,7 +263,7 @@ test("instanceOf emits the constructor test and saves a property subject once", 
     return yield* $.fn("read", {
       params: [$.param("row", $.Object({ value: $.Unknown }))],
       body: function*({ row }) {
-        yield* $.if($.instanceOf($.prop(row, "value"), $.external<typeof Date>("Date"), $.External<Date>("Date")), function*(date) {
+        yield* $.if($.instanceOf(row.value, $.external<typeof Date>("Date"), $.External<Date>("Date")), function*(date) {
           assertType<Equal<$.Denotes<typeof date>, Date>>()
           yield* $.return(date)
         }, "date")
@@ -294,7 +295,7 @@ test("predicate calls an external and guard clauses expose the witnessed type", 
       params: [$.param("row", $.Object({ value: $.Unknown }))],
       body: function*({ row }) {
         return yield* $.guard(
-          $.predicate($.external<(value: unknown) => value is string>("isText"), $.prop(row, "value"), $.String),
+          $.predicate($.external<(value: unknown) => value is string>("isText"), row.value, $.String),
           function*() {
             yield* $.return(false)
           },
@@ -387,12 +388,12 @@ test("a narrowed alias cannot resolve outside its branch or in an else branch", 
 
 test("guard builders remain lazy and repeated yields use independent bindings", () => {
   let runs = 0
-  const ids: $.Ref<string, false>["id"][] = []
+  const ids: BindingId[] = []
   const program = $.build(function*() {
     const input = yield* $.let("input", $.Unknown)
     const builder = $.if($.isTypeof(input, "string"), function*(value) {
       runs++
-      ids.push(value.id)
+      ids.push(nodeOf(value).id)
     })
     assert.equal(runs, 0)
     yield* builder
@@ -476,14 +477,14 @@ test("guard misuse is rejected rather than assigning an inaccurate denotation", 
     // @ts-expect-error saving an opaque value does not provide its type metadata
     $.notNullish(saved)
     // @ts-expect-error a call through an opaque signature has no witnessed return type
-    $.notNullish($.call($.external<() => unknown>("next")))
+    $.notNullish($.external<() => unknown>("next")())
     // @ts-expect-error numeric negation of an opaque external has no runtime type descriptor
     $.isTypeof($.neg($.external<number>("n")), "number")
   }
   void unused
   const source = $.external("source", $.Object({ next: $.Function([], $.Unknown) }), { from: "inputs" })
-  assert.equal(source.source, "inputs")
-  assert.equal($.isTypeof($.call($.prop(source, "next")), "string").type, $.String)
+  assert.equal(nodeOf(source).source, "inputs")
+  assert.equal($.isTypeof(source.next(), "string").type, $.String)
   assert.equal($.isTypeof($.neg($.add(1, 2)), "number").type, $.Number)
 })
 
@@ -520,7 +521,7 @@ test("and reapplies refinements, short circuits, and saves a shared subject once
     return yield* $.fn("read", {
       params: [$.param("next", $.Function([], $.Unknown))],
       body: function*({ next }) {
-        const subject = $.call(next)
+        const subject = next()
         const combined = $.isTypeof(subject, "object").and($.notNullish)
         assert.ok(sameType(combined.type, $.NonPrimitive))
         yield* $.if(combined, function*(value) {
@@ -570,7 +571,7 @@ test("hasOwn tests ownership and in narrows property presence", () => {
         })
         yield* $.if($.in("value", input), function*(present) {
           assertType<Equal<$.Denotes<typeof present>, object & Record<"value", unknown>>>()
-          yield* $.return($.prop(present, "value"))
+          yield* $.return(present.value)
         }, "present")
         return false
       },
@@ -628,7 +629,7 @@ test("eq selects discriminated union members and emits a property equality", () 
       body: function*({ input }) {
         yield* $.if($.isEq(input, "kind", "text"), function*(text) {
           assertType<Equal<$.Denotes<typeof text>, { kind: "text"; value: string }>>()
-          yield* $.return($.prop(text, "value"))
+          yield* $.return(text.value)
         }, "text")
         return false
       },
@@ -662,7 +663,7 @@ test("guard clauses expose a const after an exiting failure body and hoist once"
     return yield* $.fn("read", {
       params: [$.param("row", $.Object({ value: $.Unknown }))],
       body: function*({ row }) {
-        const text = yield* $.guard($.isTypeof($.prop(row, "value"), "string"), function*() {
+        const text = yield* $.guard($.isTypeof(row.value, "string"), function*() {
           yield* $.return(false)
         }, "text")
         assertType<Equal<$.Denotes<typeof text>, string>>()
@@ -725,7 +726,7 @@ test("guard clauses expose a const after an exiting failure body and hoist once"
 
 test("guard clause yields preserve returns, loop restrictions, and laziness", () => {
   let runs = 0
-  const ids: $.Ref<string, false>["id"][] = []
+  const ids: BindingId[] = []
   $.build(function*() {
     const fn = yield* $.fn("read", {
       params: [$.param("input", $.Unknown)],
@@ -737,7 +738,7 @@ test("guard clause yields preserve returns, loop restrictions, and laziness", ()
         assert.equal(runs, 0)
         const first = yield* builder
         const second = yield* builder
-        ids.push(first.id, second.id)
+        ids.push(nodeOf(first).id, nodeOf(second).id)
         return first
       },
     })
@@ -853,11 +854,11 @@ test("guarded else emits a fresh complement alias and saves property subjects on
     return yield* $.fn("read", {
       params: [$.param("row", $.Object({ value: $.Union($.String, $.Number, $.Null) }))],
       body: function*({ row }) {
-        yield* $.if($.isTypeof($.prop(row, "value"), "string"), function*(text) {
+        yield* $.if($.isTypeof(row.value, "string"), function*(text) {
           yield* $.return(text)
         }, "text").else(function*(rest) {
           assertType<Equal<$.Denotes<typeof rest>, number | null>>()
-          assert.equal(rest.mutable, false)
+          assert.equal(nodeOf(rest).mutable, false)
           yield* $.return(rest)
         })
         return false
@@ -924,12 +925,12 @@ test("guarded else complements reflect native readonly, optional, and unknown na
 
 test("guarded else remains lazy, preserves returns and loop yields, and scopes aliases", () => {
   let runs = 0
-  const ids: $.Ref<number, false>["id"][] = []
+  const ids: BindingId[] = []
   $.build(function*() {
     const input = yield* $.let("input", $.Union($.String, $.Number))
     const builder = $.if($.isTypeof(input, "string"), function*() {}).else(function*(rest) {
       runs++
-      ids.push(rest.id)
+      ids.push(nodeOf(rest).id)
     })
     assert.equal(runs, 0)
     yield* builder

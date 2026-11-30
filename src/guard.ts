@@ -1,16 +1,19 @@
 import * as Expr from "./expr.ts"
 import { freshBindingId } from "./node.ts"
+import { type Denotes, type Expr as AuthorExpr, type Handle, type NodeOf, nodeOf, type Ref } from "./proxy.ts"
 import { isPrimitive, lub } from "./types/algebra.ts"
 import type { Equal, IsUnion } from "./types/core.ts"
 import * as Type from "./types/index.ts"
 
+type TypedExpr<A> = Handle<Expr.Expr<A, Type.Type<any>>>
+
 /** a runtime test and the type of a fresh binding inside its successful branch */
 export interface Guard<Out> {
-  readonly subject: Expr.TypedExpr<any>
+  readonly subject: TypedExpr<any>
   readonly type: Type.Type<Out>
-  readonly complement?: Type.Type<any>
+  readonly complement?: Type.Type<unknown>
   /** rebuilds the test against a saved subject, without evaluating the original twice */
-  readonly test: (subject: Expr.Expr<any>) => Expr.Expr<boolean>
+  readonly test: (subject: AuthorExpr<any>) => AuthorExpr<boolean>
 }
 
 /** A type-level refinement is reapplied to the left guard's result by `and`. */
@@ -27,8 +30,8 @@ type CheckApply<R extends Refinement, A> = (R & { readonly input: A })["check"]
 export type Reject<R extends Refinement, A> = (R & { readonly input: A })["negative"]
 export type CheckReject<R extends Refinement, A> = (R & { readonly input: A })["negativeCheck"]
 
-const SubjectId = Symbol("guard subject")
-type Subject<A, Id> = Expr.TypedExpr<A> & { readonly [SubjectId]: Id }
+declare const SubjectId: unique symbol
+type Subject<A, Id> = Ref<A, false, false, [], Type.Type<A>> & { readonly [SubjectId]: Id }
 
 interface GuardTest<R extends Refinement> {
   readonly test: Guard<any>["test"]
@@ -37,14 +40,14 @@ interface GuardTest<R extends Refinement> {
   readonly refinement?: R
 }
 
-export interface RefinedGuard<Out, R extends Refinement, E extends Expr.TypedExpr<any>> extends Guard<Out>, GuardTest<R> {
+export interface RefinedGuard<Out, R extends Refinement, E extends TypedExpr<any>> extends Guard<Out>, GuardTest<R> {
   readonly subject: E
   and<S extends Refinement>(
     next: <Id>(subject: Subject<Out, Id>) => GuardTest<S> & { readonly subject: Subject<Out, Id> },
     ...check: CheckApply<S, Out>
   ): RefinedGuard<Refined<S, Out>, AndRefinement<R, S>, E>
-  readonly complement: Type.Type<Reject<R, Expr.Denotes<E>>>
-  readonly complementCheck?: CheckReject<R, Expr.Denotes<E>>
+  readonly complement: Type.Type<Reject<R, Denotes<E>>>
+  readonly complementCheck?: CheckReject<R, Denotes<E>>
 }
 
 export type Complement<G> = G extends { readonly complement: Type.Type<infer A> } ? A : never
@@ -162,13 +165,13 @@ type CheckArray<A> = [
 
 type CheckTag<T> = true extends IsUnion<T> ? ["a typeof guard needs one literal tag"] : []
 
-const make = <Out, R extends Refinement, E extends Expr.TypedExpr<any>>(
+const make = <Out, R extends Refinement, E extends TypedExpr<any>>(
   subject: E,
   test: Guard<Out>["test"],
   refine: GuardTest<R>["refine"],
   reject: GuardTest<R>["reject"],
 ): RefinedGuard<Out, R, E> => {
-  const input = subject.type
+  const input = nodeOf(subject).type
   const type = refine(input)
   return {
     subject,
@@ -179,7 +182,7 @@ const make = <Out, R extends Refinement, E extends Expr.TypedExpr<any>>(
     complement: reject(input),
     and(next, ..._check) {
       // Only the refinement travels out of this callback. Every test is rebuilt on the saved subject.
-      const narrowed = Object.assign(Expr.ref(freshBindingId(), "narrowed", type, false, false), { type, [SubjectId]: subject })
+      const narrowed = Expr.ref<Out, false, false, Type.Type<Out>>(freshBindingId(), "narrowed", type, false, false) as Subject<Out, typeof subject>
       const right = next(narrowed)
       return make(
         subject,
@@ -201,7 +204,7 @@ const make = <Out, R extends Refinement, E extends Expr.TypedExpr<any>>(
 }
 
 /** Preserve the declared denotation when TypeScript would narrow the initializer again. */
-export const initializeAlias = (type: Type.Type<any>, subject: Expr.Expr<any>, preserveType = false): Expr.Expr<any> => {
+export const initializeAlias = (type: Type.Type<any>, subject: AuthorExpr<any>, preserveType = false): AuthorExpr<any> => {
   if (!preserveType) {
     // Array.isArray drops readonly alternatives when a mutable one exists.
     const alternatives = members(type)
@@ -209,14 +212,11 @@ export const initializeAlias = (type: Type.Type<any>, subject: Expr.Expr<any>, p
       && alternatives.some((item) => item.kind === "tuple" || (item.kind === "array" && !item.readonly))
     if (!mixed) return subject
   }
-  return Expr.call(
-    Expr.arrow({
-      params: [Expr.param("value", type)],
-      returns: type,
-      body: ({ value }) => value,
-    }),
-    subject,
-  )
+  return Expr.arrow({
+    params: [Expr.param("value", type)],
+    returns: type,
+    body: ({ value }) => value,
+  })(subject)
 }
 
 const tags = {
@@ -284,11 +284,11 @@ const matches = (type: Type.Type<any>, tag: Tag): boolean => {
 }
 
 /** `typeof subject === tag`, retaining matching union members */
-export const isTypeof = <const E extends Expr.TypedExpr<any>, const T extends Tag>(
+export const isTypeof = <const E extends TypedExpr<any>, const T extends Tag>(
   subject: E,
   tag: T,
-  ..._check: [...CheckTypeof<Expr.Denotes<E>>, ...CheckTag<T>, ...CheckDescriptor<E["type"]>]
-): RefinedGuard<Typeof<Expr.Denotes<E>, T>, TypeofRefinement<T>, E> => {
+  ..._check: [...CheckTypeof<Denotes<E>>, ...CheckTag<T>, ...CheckDescriptor<NodeOf<E>["type"]>]
+): RefinedGuard<Typeof<Denotes<E>, T>, TypeofRefinement<T>, E> => {
   const refine = (type: Type.Type<any>) => {
     concrete(type)
     if (
@@ -312,10 +312,10 @@ export const isTypeof = <const E extends Expr.TypedExpr<any>, const T extends Ta
 }
 
 /** `subject !== null && subject !== undefined` */
-export const notNullish = <const E extends Expr.TypedExpr<any>>(
+export const notNullish = <const E extends TypedExpr<any>>(
   subject: E,
-  ..._check: CheckConcrete<Expr.Denotes<E>>
-): RefinedGuard<NonNullable<Expr.Denotes<E>>, NotNullishRefinement, E> => {
+  ..._check: CheckConcrete<Denotes<E>>
+): RefinedGuard<NonNullable<Denotes<E>>, NotNullishRefinement, E> => {
   const refine = (type: Type.Type<any>) =>
     isUnknown(type) ? Type.Object({}) : filtered(
       members(type).map((member) => {
@@ -339,17 +339,17 @@ export const notNullish = <const E extends Expr.TypedExpr<any>>(
 }
 
 /** `Array.isArray(subject)`, retaining mutable and readonly array union members */
-export const isArray = <const E extends Expr.TypedExpr<any>>(
+export const isArray = <const E extends TypedExpr<any>>(
   subject: E,
-  ..._check: [...CheckArray<Expr.Denotes<E>>, ...CheckDescriptor<E["type"]>]
-): RefinedGuard<ArrayOf<Expr.Denotes<E>>, ArrayRefinement, E> => {
+  ..._check: [...CheckArray<Denotes<E>>, ...CheckDescriptor<NodeOf<E>["type"]>]
+): RefinedGuard<ArrayOf<Denotes<E>>, ArrayRefinement, E> => {
   const refine = (type: Type.Type<any>) => {
     concrete(type)
     return isUnknown(type) ? Type.Array(Type.Unknown) : filtered(members(type).filter((member) => member.kind === "array" || member.kind === "tuple"))
   }
   return make(
     subject,
-    (value) => Expr.call(Expr.prop(Expr.external<{ isArray: (value: unknown) => boolean }>("Array"), "isArray"), value),
+    (value) => Expr.external<typeof Array>("Array").isArray(value),
     refine,
     (type) =>
       isUnknown(type)
@@ -390,20 +390,20 @@ export interface InstanceRefinement<T> extends Refinement {
 }
 
 /** `subject instanceof ctor`; the explicit witness spells the constructor's instance type. */
-export const instanceOf = <const E extends Expr.TypedExpr<any>, const C extends Expr.ExternalExpr<Constructor>, const T extends Type.Type<any>>(
+export const instanceOf = <const E extends TypedExpr<any>, const C extends Handle<Expr.ExternalExpr<Constructor>>, const T extends Type.Type<any>>(
   subject: E,
   ctor: C,
   type: T,
   ..._check: [
-    ...CheckConstructor<Expr.Denotes<C>>,
-    ...CheckWitness<Instance<Expr.Denotes<C>>, Type.TypeDenotes<T>>,
-    ...CheckInstance<Expr.Denotes<E>, Instance<Expr.Denotes<C>>>,
+    ...CheckConstructor<Denotes<C>>,
+    ...CheckWitness<Instance<Denotes<C>>, Type.TypeDenotes<T>>,
+    ...CheckInstance<Denotes<E>, Instance<Denotes<C>>>,
   ]
-): RefinedGuard<Instance<Expr.Denotes<C>>, InstanceRefinement<Instance<Expr.Denotes<C>>>, E> => {
+): RefinedGuard<Instance<Denotes<C>>, InstanceRefinement<Instance<Denotes<C>>>, E> => {
   const refine = (_subject: Type.Type<any>) => type
   return make(
     subject,
-    (value) => Expr.binary("instanceof", value, ctor as Expr.Expr<Constructor>),
+    (value) => Expr.binary("instanceof", value, ctor as Handle<Expr.ExternalExpr<Constructor>>),
     refine,
     (input) => isUnknown(input) ? Type.Unknown : Type.External("Exclude", input, type),
   )
@@ -453,17 +453,17 @@ export interface PredicateRefinement<T> extends Refinement {
 }
 
 /** `fn(subject)`; the explicit witness must equal the predicate's asserted type. */
-export const predicate = <const F extends Expr.Expr<any>, const E extends Expr.TypedExpr<any>, const T extends Type.Type<any>>(
+export const predicate = <const F extends AuthorExpr<any>, const E extends TypedExpr<any>, const T extends Type.Type<any>>(
   fn: F,
   subject: E,
   type: T,
   ..._check: [
-    ...CheckPredicate<Expr.Denotes<F>, Expr.Denotes<E>, Type.TypeDenotes<T>>,
-    ...CheckPredicateSubject<Expr.Denotes<E>, PredicateType<Expr.Denotes<F>>>,
+    ...CheckPredicate<Denotes<F>, Denotes<E>, Type.TypeDenotes<T>>,
+    ...CheckPredicateSubject<Denotes<E>, PredicateType<Denotes<F>>>,
   ]
 ): RefinedGuard<
-  PredicateOf<Expr.Denotes<E>, PredicateType<Expr.Denotes<F>>>,
-  PredicateRefinement<PredicateType<Expr.Denotes<F>>>,
+  PredicateOf<Denotes<E>, PredicateType<Denotes<F>>>,
+  PredicateRefinement<PredicateType<Denotes<F>>>,
   E
 > => {
   const refine = (input: Type.Type<any>) =>
@@ -480,7 +480,7 @@ export const predicate = <const F extends Expr.Expr<any>, const E extends Expr.T
     )
   return make(
     subject,
-    (value) => Expr.call(fn as Expr.Expr<(value: any) => boolean>, value),
+    (value) => (fn as unknown as AuthorExpr<(value: any) => boolean>)(value),
     refine,
     (input) => isUnknown(input) ? Type.Unknown : Type.External("Exclude", input, type),
   )
@@ -544,8 +544,8 @@ const object = Expr.external(
 )
 
 /** Tests an own property, including a key supplied by stage 2. */
-export const hasOwn = (subject: Expr.Expr<object>, key: Expr.In<PropertyKey>): Expr.TypedExpr<boolean> =>
-  Expr.call(Expr.prop(object, "hasOwn"), subject, key)
+export const hasOwn = (subject: Handle<Expr.Expr<object>>, key: Expr.In<PropertyKey>): AuthorExpr<boolean, typeof Type.Boolean> =>
+  object.hasOwn(subject, key)
 
 type Present<A, K extends string> =
     A extends any ?
@@ -570,11 +570,11 @@ type InfiniteKeys<A> =
 type CheckFiniteKeys<A> = [InfiniteKeys<A>] extends [never] ? [] : ["a property complement needs finite declared keys"]
 
 /** `key in subject`; unlike hasOwn this includes inherited properties and narrows. */
-const in_ = <const K extends string, const E extends Expr.TypedExpr<object>>(
+const in_ = <const K extends string, const E extends TypedExpr<object>>(
   key: K,
   subject: E,
-  ..._check: [...CheckRecord<Expr.Denotes<E>>, ...CheckKey<K>, ...CheckDescriptor<E["type"], true>]
-): RefinedGuard<WithKey<Expr.Denotes<E>, K>, InRefinement<K>, E> => {
+  ..._check: [...CheckRecord<Denotes<E>>, ...CheckKey<K>, ...CheckDescriptor<NodeOf<E>["type"], true>]
+): RefinedGuard<WithKey<Denotes<E>, K>, InRefinement<K>, E> => {
   const refine = (type: Type.Type<any>) => {
     const known = objectMembers(type).filter((item) => property(item, key) !== undefined)
     return known.length === 0 ? Type.Intersection(type, Type.External("Record", Type.Literal(key), Type.Unknown)) : filtered(known)
@@ -626,12 +626,12 @@ export interface EqRefinement<K extends string, L extends Discriminant> extends 
 }
 
 /** Tests a required, single-literal discriminant of a concrete object union. */
-export const isEq = <const E extends Expr.TypedExpr<object>, const K extends string, const L extends Discriminant>(
+export const isEq = <const E extends TypedExpr<object>, const K extends string, const L extends Discriminant>(
   subject: E,
   key: K,
   literal: L,
-  ..._check: [...CheckEq<Expr.Denotes<E>, K, L, E extends Subject<any, unknown> ? true : false>, ...CheckDescriptor<E["type"], true>]
-): RefinedGuard<Extract<Expr.Denotes<E>, Record<K, L>>, EqRefinement<K, L>, E> => {
+  ..._check: [...CheckEq<Denotes<E>, K, L, E extends Subject<any, unknown> ? true : false>, ...CheckDescriptor<NodeOf<E>["type"], true>]
+): RefinedGuard<Extract<Denotes<E>, Record<K, L>>, EqRefinement<K, L>, E> => {
   const refine = (type: Type.Type<any>) => filtered(objectMembers(type).filter((item) => requiredDiscriminant(item, key) === literal))
   return make(
     subject,

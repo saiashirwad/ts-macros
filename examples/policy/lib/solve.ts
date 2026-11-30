@@ -1,5 +1,4 @@
-import type * as $ from "ts-macros"
-import type { Statement } from "ts-macros/ir"
+import type { Expr, Statement } from "ts-macros/ir"
 import { asExpr, hostCall } from "./ast.ts"
 import { operators } from "./evaluate.ts"
 import type { Json, Policy, Task, Worker } from "./policy.ts"
@@ -62,7 +61,7 @@ export const fireWindows = (policy: Policy, worker: Worker): Fire[] => {
   const fires: Fire[] = []
   let context = new Window(-Infinity, Infinity)
 
-  const expr = (input: $.Expr<any>): Value => {
+  const expr = (input: Expr<any>): Value => {
     const node = asExpr(input)
     switch (node.kind) {
       case "literal":

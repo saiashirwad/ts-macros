@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import * as $ from "ts-macros"
-import { walk } from "../src/walk.ts"
+import { nodeOf, walk } from "ts-macros/ir"
 
 const fn = $.fn
 
@@ -18,11 +18,11 @@ test("walk: visits all real IR nodes in a nested AST", () => {
         return $.add(n, x)
       },
     })
-    return $.call(f, $.lift(10))
+    return f($.lift(10))
   })
 
   const visitedKinds: string[] = []
-  walk([...program.statements, program.result], (node) => {
+  walk([...program.statements, nodeOf(program.result)], (node) => {
     visitedKinds.push(node.kind)
   })
 
@@ -44,7 +44,7 @@ test("walk: visits children in source order and does not enter type annotations"
   })
 
   const visited: string[] = []
-  walk(node, (child) => {
+  walk(nodeOf(node), (child) => {
     visited.push(child.kind === "literal" ? `literal ${child.value}` : child.kind)
   })
 
@@ -53,11 +53,11 @@ test("walk: visits children in source order and does not enter type annotations"
 
 test("walk: enables clean import collection across AST depths", () => {
   const lodash = $.external<{ chunk: (...args: any[]) => any }>("_", { from: "lodash" })
-  const path = $.external<any>("path", { from: "node:path" })
+  const path = $.external<typeof import("node:path")>("path", { from: "node:path" })
   const program = $.build(function*() {
     const arr = yield* $.const("arr", $.array($.lift(1), $.lift(2)))
-    yield* $.do($.call($.prop(lodash, "chunk"), arr, $.lift(1)))
-    yield* $.do($.call($.prop(path, "join"), $.lift("a"), $.lift("b")))
+    yield* $.do(lodash.chunk(arr, $.lift(1)))
+    yield* $.do(path.join($.lift("a"), $.lift("b")))
     return $.lift(0)
   })
 

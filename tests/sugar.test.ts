@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import * as $ from "ts-macros"
+import { nodeOf } from "ts-macros/ir"
 import type { AnyType, BindingDeclaration, ForOfStatement, LiteralExpr } from "ts-macros/ir"
 import type { Lift } from "../src/expr.ts"
 import type { Primitive } from "../src/types/nodes.ts"
@@ -10,7 +11,7 @@ import { expectTypeOf } from "./typing.ts"
 const fn = $.fn
 
 type AnyNode = { readonly kind: string; readonly [key: string]: any }
-const asNode = (x: any): AnyNode => $.lift(x as never) as unknown as AnyNode
+const asNode = (x: any): AnyNode => x as AnyNode
 
 interface Fs {
   readFileSync(path: string): string
@@ -18,37 +19,37 @@ interface Fs {
 
 test("lift lifts primitives to literal nodes, and says so in its type", () => {
   const n = $.lift(2)
-  expectTypeOf<typeof n>().toEqualTypeOf<LiteralExpr<2>>()
-  assert.equal(asNode(n).kind, "literal")
-  assert.equal(asNode(n).value, 2)
-  assert.equal((asNode(n).type as AnyType)?.kind, "literal")
+  expectTypeOf(nodeOf(n)).toEqualTypeOf<LiteralExpr<2>>()
+  assert.equal(nodeOf(n).kind, "literal")
+  assert.equal(nodeOf(n).value, 2)
+  assert.equal(nodeOf(n).type.kind, "literal")
 
   const s = $.lift("hi")
-  expectTypeOf<typeof s>().toEqualTypeOf<LiteralExpr<"hi">>()
-  assert.equal(asNode(s).value, "hi")
-  assert.equal((asNode(s).type as AnyType)?.kind, "literal")
+  expectTypeOf(nodeOf(s)).toEqualTypeOf<LiteralExpr<"hi">>()
+  assert.equal(nodeOf(s).value, "hi")
+  assert.equal(nodeOf(s).type.kind, "literal")
 
   const b = $.lift(true)
-  expectTypeOf<typeof b>().toEqualTypeOf<LiteralExpr<true>>()
-  assert.equal(asNode(b).value, true)
-  assert.equal((asNode(b).type as AnyType)?.kind, "literal")
+  expectTypeOf(nodeOf(b)).toEqualTypeOf<LiteralExpr<true>>()
+  assert.equal(nodeOf(b).value, true)
+  assert.equal(nodeOf(b).type.kind, "literal")
 })
 
 test("lift lifts arrays and plain objects recursively, preserving structure", () => {
   const arr = $.lift([1, "a"])
   expectTypeOf<$.Denotes<typeof arr>>().toEqualTypeOf<(string | number)[]>()
-  assert.equal((asNode(arr).type as AnyType)?.kind, "array")
-  const elements = asNode(arr).elements as AnyNode[]
+  assert.equal(nodeOf(arr).type.kind, "array")
+  const elements = nodeOf(arr).elements
   assert.deepEqual(elements.map((e) => e.kind), ["literal", "literal"])
 
   const obj = $.lift({ x: 1, nested: { s: "a" } })
   expectTypeOf<$.Denotes<typeof obj>>().toEqualTypeOf<{ x: number; nested: { s: string } }>()
-  const fields = asNode(obj).fields as Record<string, AnyNode>
-  assert.equal(fields["x"]!.kind, "literal")
-  assert.equal(fields["nested"]!.kind, "object")
+  const fields = nodeOf(obj).fields
+  assert.equal(fields.x.kind, "literal")
+  assert.equal(fields.nested.kind, "object")
 })
 
-test("lift passes nodes through unchanged", () => {
+test("lifting an authoring expression preserves its identity", () => {
   const node = $.lift(2)
   assert.equal($.lift(node), node)
 })
@@ -111,36 +112,36 @@ test("lift rejects unique symbol brands and accepts ordinary nested records", ()
   }
   const lifted = $.lift(ordinary)
   expectTypeOf<$.Denotes<typeof lifted>>().toEqualTypeOf<typeof ordinary>()
-  assert.equal(asNode(lifted).kind, "object")
+  assert.equal(nodeOf(lifted).kind, "object")
 })
 
 test("call lifts its arguments and builds a Call node", () => {
   const fs = $.external<Fs>("fs", { from: "node:fs" })
-  const read = $.call($.prop(fs, "readFileSync"), "/tmp/a")
+  const read = fs.readFileSync("/tmp/a")
   expectTypeOf<$.Denotes<typeof read>>().toEqualTypeOf<string>()
-  assert.equal(read.kind, "call")
-  assert.equal(asNode(read.callee).key, "readFileSync")
-  assert.equal(read.args.length, 1)
-  assert.equal(asNode(read.args[0]).kind, "literal")
-  assert.equal(asNode(read.args[0]).value, "/tmp/a")
+  assert.equal(nodeOf(read).kind, "call")
+  assert.equal(asNode(nodeOf(read).callee).key, "readFileSync")
+  assert.equal(nodeOf(read).args.length, 1)
+  assert.equal(asNode(nodeOf(read).args[0]).kind, "literal")
+  assert.equal(asNode(nodeOf(read).args[0]).value, "/tmp/a")
 })
 
 test("call checks its arguments against the callee", () => {
   const floor = $.external<(x: number) => number>("floor")
-  $.call(floor, 1.5)
-  $.call(floor, $.lift(1.5))
+  floor(1.5)
+  floor($.lift(1.5))
   // @ts-expect-error - a string does not lift to Expr<number>
-  $.call(floor, "no")
+  floor("no")
   // @ts-expect-error - missing the argument
-  $.call(floor)
+  floor()
   // @ts-expect-error - a number is not callable
-  $.call($.lift(1))
+  $.lift(1)()
 })
 
 test("call reaches the methods of a primitive", () => {
-  const shout = $.call($.prop($.lift("hi"), "toUpperCase"))
+  const shout = $.lift("hi").toUpperCase()
   expectTypeOf<$.Denotes<typeof shout>>().toEqualTypeOf<string>()
-  assert.equal(asNode(shout.callee).key, "toUpperCase")
+  assert.equal(asNode(nodeOf(shout).callee).key, "toUpperCase")
 })
 
 test("a plain object is not a node", () => {
@@ -158,23 +159,23 @@ test("operators build Binary nodes from mixed raw and node args", () => {
   const something = $.lift(5)
   const sum = $.add(2, something)
   expectTypeOf<$.Denotes<typeof sum>>().toEqualTypeOf<number>()
-  assert.equal(sum.kind, "binary")
-  assert.equal(sum.op, "+")
-  assert.equal(asNode(sum.left).kind, "literal")
-  assert.equal(sum.right, something)
+  assert.equal(nodeOf(sum).kind, "binary")
+  assert.equal(nodeOf(sum).op, "+")
+  assert.equal(asNode(nodeOf(sum).left).kind, "literal")
+  assert.equal(nodeOf(sum).right, nodeOf(something))
 
-  assert.equal($.sub(1, 2).op, "-")
-  assert.equal($.mul(1, 2).op, "*")
-  assert.equal($.div(1, 2).op, "/")
-  assert.equal($.mod(5, 2).op, "%")
-  assert.equal($.eq(1, 1).op, "===")
-  assert.equal($.neq(1, 1).op, "!==")
-  assert.equal($.lt(1, 2).op, "<")
-  assert.equal($.lte(1, 2).op, "<=")
-  assert.equal($.gt(1, 2).op, ">")
-  assert.equal($.gte(1, 2).op, ">=")
-  assert.equal($.and(true, false).op, "&&")
-  assert.equal($.or(true, false).op, "||")
+  assert.equal(nodeOf($.sub(1, 2)).op, "-")
+  assert.equal(nodeOf($.mul(1, 2)).op, "*")
+  assert.equal(nodeOf($.div(1, 2)).op, "/")
+  assert.equal(nodeOf($.mod(5, 2)).op, "%")
+  assert.equal(nodeOf($.eq(1, 1)).op, "===")
+  assert.equal(nodeOf($.neq(1, 1)).op, "!==")
+  assert.equal(nodeOf($.lt(1, 2)).op, "<")
+  assert.equal(nodeOf($.lte(1, 2)).op, "<=")
+  assert.equal(nodeOf($.gt(1, 2)).op, ">")
+  assert.equal(nodeOf($.gte(1, 2)).op, ">=")
+  assert.equal(nodeOf($.and(true, false)).op, "&&")
+  assert.equal(nodeOf($.or(true, false)).op, "||")
 })
 
 test("operator result types flow from BinaryResult", () => {
@@ -189,15 +190,15 @@ test("operator result types flow from BinaryResult", () => {
 test("not and typeof build Unary nodes", () => {
   const negated = $.not($.lift(true))
   expectTypeOf<$.Denotes<typeof negated>>().toEqualTypeOf<boolean>()
-  assert.equal(negated.kind, "unary")
-  assert.equal(negated.op, "!")
-  assert.equal(asNode(negated.operand).kind, "literal")
+  assert.equal(nodeOf(negated).kind, "unary")
+  assert.equal(nodeOf(negated).op, "!")
+  assert.equal(asNode(nodeOf(negated).operand).kind, "literal")
 
   const t = $.typeof(2)
   expectTypeOf<$.Denotes<typeof t>>().toEqualTypeOf<
     "string" | "number" | "bigint" | "boolean" | "symbol" | "undefined" | "object" | "function"
   >()
-  assert.equal(t.op, "typeof")
+  assert.equal(nodeOf(t).op, "typeof")
 })
 
 test("a declared function is called with lifted arguments", () => {
@@ -210,7 +211,7 @@ test("a declared function is called with lifted arguments", () => {
       },
     })
 
-    const label = yield* $.const("label", $.call(Classify, 93))
+    const label = yield* $.const("label", Classify(93))
     expectTypeOf<$.Denotes<typeof label>>().toEqualTypeOf<number>()
     return label
   })
@@ -223,7 +224,7 @@ test("a declared function is called with lifted arguments", () => {
   assert.equal(asNode(built.args[0]).value, 93)
 })
 
-test("declared refs still work as plain nodes: explicit Call, Denotes, and lift passthrough", () => {
+test("declared functions preserve call denotations and lift identity", () => {
   $.build(function*() {
     const Identity = yield* fn("identity", {
       params: [$.param("value", $.Number)],
@@ -234,11 +235,11 @@ test("declared refs still work as plain nodes: explicit Call, Denotes, and lift 
     })
     expectTypeOf<ReturnType<$.Denotes<typeof Identity>>>().toEqualTypeOf<number>()
     assert.equal($.lift(Identity), Identity)
-    const explicit = $.call(Identity, $.lift(1))
+    const explicit = Identity($.lift(1))
     expectTypeOf<$.Denotes<typeof explicit>>().toEqualTypeOf<number>()
-    assert.equal(explicit.kind, "call")
-    assert.equal(asNode(explicit.args[0]).kind, "literal")
-    assert.equal(asNode(explicit.args[0]).value, 1)
+    assert.equal(nodeOf(explicit).kind, "call")
+    assert.equal(asNode(nodeOf(explicit).args[0]).kind, "literal")
+    assert.equal(asNode(nodeOf(explicit).args[0]).value, 1)
     return explicit
   })
 })
@@ -252,12 +253,12 @@ test("declared ref calls reject args of the wrong type", () => {
         return score
       },
     })
-    $.call(Classify, 93)
+    Classify(93)
     // @ts-expect-error - a string does not lift to Expr<number>
-    $.call(Classify, "no")
+    Classify("no")
     // @ts-expect-error - missing the score argument
-    $.call(Classify)
-    return $.call(Classify, 0)
+    Classify()
+    return Classify(0)
   })
 })
 
@@ -273,9 +274,9 @@ test("a generic function ref has to be instantiated before it is called", () => 
       },
     })
     // @ts-expect-error - generics stay explicit: Instantiate first
-    $.call(Identity, 1)
+    Identity(1)
     const instantiated = $.instantiate(Identity, $.Number)
-    assert.equal(instantiated.kind, "instantiation")
+    assert.equal(nodeOf(instantiated).kind, "instantiation")
     return instantiated
   })
 })
@@ -302,15 +303,15 @@ test("$.assign lifts values and rejects readonly targets", () => {
     const grade = yield* $.let("grade", "F")
     yield* $.assign(grade, "A+")
     const obj = yield* $.let("obj", { count: 0 })
-    yield* $.assign($.prop(obj, "count"), 1)
+    yield* $.assign(obj.count, 1)
     return grade
   })
 
   $.build(function*() {
     const obj = yield* $.let("obj", $.Object({ id: $.Readonly($.Number), count: $.Number }))
-    $.assign($.prop(obj, "count"), 1)
+    $.assign(obj.count, 1)
     // @ts-expect-error - id is readonly
-    $.assign($.prop(obj, "id"), 2)
+    $.assign(obj.id, 2)
     const tuple = yield* $.let("tuple", $.Tuple($.Number, $.String))
     $.assign($.index(tuple, $.lift(0)), 1)
     $.assign($.index(tuple, $.lift(1)), "one")
@@ -334,7 +335,7 @@ test("$.forOf iterates arrays and strings", () => {
     })
     yield* $.forOf("literal", [1, 2] as const, function*(n) {
       expectTypeOf<$.Denotes<typeof n>>().toEqualTypeOf<number>()
-      assert.equal((n.type as Primitive).name, "number")
+      assert.equal((nodeOf(n).type as Primitive).name, "number")
     })
     yield* $.forOf("char", "abc", function*(char) {
       expectTypeOf<$.Denotes<typeof char>>().toEqualTypeOf<string>()
@@ -359,10 +360,10 @@ test("lifted arrays widen their elements, so bindings and loops agree with $.arr
 
 test("type attachment: calls carry return type, binary nodes carry result type", () => {
   const sum = $.add(1, 2)
-  assert.equal((sum.type as AnyType)?.kind, "primitive")
-  assert.equal((sum.type as any)?.name, "number")
+  assert.equal((nodeOf(sum).type as AnyType)?.kind, "primitive")
+  assert.equal((nodeOf(sum).type as any)?.name, "number")
 
   const check = $.gte(1, 2)
-  assert.equal((check.type as AnyType)?.kind, "primitive")
-  assert.equal((check.type as any)?.name, "boolean")
+  assert.equal((nodeOf(check).type as AnyType)?.kind, "primitive")
+  assert.equal((nodeOf(check).type as any)?.name, "boolean")
 })

@@ -7,8 +7,8 @@ export const program = $.build(function*() {
     body: ({ x }) => $.mul(x, 2),
   })
 
-  // $.call(double, "21") // Type error in stage 1.
-  yield* $.const("answer", $.call(double, 21))
+  // double("21") // Type error in stage 1.
+  yield* $.const("answer", double(21))
 })
 
 console.log(emitTs(program))

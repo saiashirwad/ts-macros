@@ -12,17 +12,17 @@ const tree: Tree = { value: 1, children: [] }
 const guarded = <A, Out>(type: $.Type<A>, guard: (input: $.Expr<A, $.Type<A>>) => $.Guard<Out>, ambient: string = "") => {
   let expression: $.Ref<Out, false> | undefined
   const program = $.build(function*() {
-    const input = yield* $.let("input", $.call($.external<() => never>("fail")), type)
+    const input = yield* $.let("input", $.external<() => never>("fail")(), type)
     const fn = yield* $.fn("guarded", {
       body: function*() {
         yield* $.if(guard(input), function*(narrowed) {
           expression = narrowed
           yield* $.return(narrowed)
         })
-        return $.call($.external<() => never>("fail"))
+        return $.external<() => never>("fail")()
       },
     })
-    return yield* $.const("actual", $.call(fn))
+    return yield* $.const("actual", fn())
   })
   return { ambient: `declare function fail(): never; ${ambient}`, program, expression: expression! }
 }
@@ -42,7 +42,7 @@ const rejected = <A, Negative>(
 ) => {
   let expression: $.Ref<Negative, false> | undefined
   const program = $.build(function*() {
-    const input = yield* $.let("input", $.call($.external<() => never>("fail")), type)
+    const input = yield* $.let("input", $.external<() => never>("fail")(), type)
     const value = guard(input)
     const alias = yield* $.fn("alias", {
       body: function*() {
@@ -56,7 +56,7 @@ const rejected = <A, Negative>(
           },
           "rest",
         )
-        return $.call($.external<() => never>("fail"))
+        return $.external<() => never>("fail")()
       },
     })
     const nativeFalse = yield* $.fn("nativeFalse", {
@@ -66,10 +66,10 @@ const rejected = <A, Negative>(
         }).else(function*() {
           yield* $.return(input)
         })
-        return $.call($.external<() => never>("fail"))
+        return $.external<() => never>("fail")()
       },
     })
-    return native ? yield* $.const("actual", $.call(nativeFalse)) : yield* $.const("actual", $.call(alias))
+    return native ? yield* $.const("actual", nativeFalse()) : yield* $.const("actual", alias())
   })
   return { ambient: `declare function fail(): never; ${ambient}`, program, expression: expression! }
 }
@@ -208,10 +208,10 @@ export const cases = {
           }).else(function*(rest) {
             yield* $.return(rest)
           })
-          return $.call($.external<() => never>("fail"))
+          return $.external<() => never>("fail")()
         },
       })
-      return yield* $.const("actual", $.call(fn))
+      return yield* $.const("actual", fn())
     }),
     ambient: "declare function fail(): never;",
   },
@@ -244,7 +244,7 @@ export const cases = {
           yield* $.forOf("item", items, function*(item) {
             yield* $.return(item)
           })
-          return $.call($.external<() => never>("fail"))
+          return $.external<() => never>("fail")()
         },
       })
     }),
@@ -264,7 +264,7 @@ export const cases = {
     program: $.build(function*() {
       const items = yield* $.const("items", [1], $.ReadonlyArray($.Number))
       // @ts-expect-error readonly array length is readonly too
-      yield* $.assign($.prop(items, "length"), 2)
+      yield* $.assign(items.length, 2)
       return yield* $.const("actual", items)
     }),
   },
@@ -293,7 +293,7 @@ export const cases = {
           yield* $.forOf("item", items, function*(item) {
             yield* $.return(item)
           })
-          return $.call($.external<() => never>("fail"))
+          return $.external<() => never>("fail")()
         },
       })
     }),
@@ -303,7 +303,7 @@ export const cases = {
     program: $.build(function*() {
       const items = yield* $.let(
         "items",
-        $.call($.external<() => never>("fail")),
+        $.external<() => never>("fail")(),
         $.Union($.ReadonlyArray($.Number), $.Array($.Number)),
       )
       // @ts-expect-error a possibly-readonly receiver cannot be written
@@ -368,7 +368,7 @@ export const cases = {
   guardAndPredicate: guarded($.Unknown, (input) => $.predicate(isDate, input, date).and($.notNullish), datePredicate),
   guardPredicateExpression: guarded(
     $.Unknown,
-    (input) => $.predicate($.prop($.external<{ isDate: (value: unknown) => value is Date }>("checks"), "isDate"), input, date),
+    (input) => $.predicate($.external<{ isDate: (value: unknown) => value is Date }>("checks").isDate, input, date),
     "declare const checks: { isDate(value: unknown): value is Date };",
   ),
   instanceofPrecedence: {
@@ -496,12 +496,12 @@ export const cases = {
           const present = yield* $.guard($.in("value", input), function*() {
             yield* $.throw("missing value")
           })
-          return yield* $.guard($.isTypeof($.prop(present, "value"), "string"), function*() {
+          return yield* $.guard($.isTypeof(present.value, "string"), function*() {
             yield* $.throw("not a string")
           })
         },
       })
-      return yield* $.const("actual", $.call(fn, $.object({ value: "yes" })))
+      return yield* $.const("actual", fn($.object({ value: "yes" })))
     }),
   },
   guardClauseAlias: {
@@ -515,7 +515,7 @@ export const cases = {
           return value
         },
       })
-      return yield* $.const("actual", $.call(fn, $.object({})))
+      return yield* $.const("actual", fn($.object({})))
     }),
   },
   guardClauseThrow: {
@@ -528,7 +528,7 @@ export const cases = {
           })
         },
       })
-      return yield* $.const("actual", $.call(fn, $.lift("yes")))
+      return yield* $.const("actual", fn($.lift("yes")))
     }),
   },
   objectPrimitiveLogical: {
@@ -544,27 +544,27 @@ export const cases = {
   assignLiteralObject: {
     ambient: "declare const obj: { x: { ok: true } };",
     program: $.build(function*() {
-      yield* $.assign($.prop($.external<{ x: { ok: true } }>("obj"), "x"), { ok: true })
+      yield* $.assign($.external<{ x: { ok: true } }>("obj").x, { ok: true })
       return yield* $.const("actual", 1)
     }),
   },
   callLiteralObject: {
     ambient: "declare function consume(v: { ok: true }): number;",
     program: $.build(function*() {
-      return yield* $.const("actual", $.call($.external<(v: { ok: true }) => number>("consume"), $.object({ ok: true })))
+      return yield* $.const("actual", $.external<(v: { ok: true }) => number>("consume")($.object({ ok: true })))
     }),
   },
   callLiteralArray: {
     ambient: "declare function consume(v: { ok: true }[]): number;",
     program: $.build(function*() {
-      return yield* $.const("actual", $.call($.external<(v: { ok: true }[]) => number>("consume"), $.array($.object({ ok: true }))))
+      return yield* $.const("actual", $.external<(v: { ok: true }[]) => number>("consume")($.array($.object({ ok: true }))))
     }),
   },
   callConditionalObject: {
     ambient: "declare const condition: boolean; declare function consume(v: { ok: true }): number;",
     program: $.build(function*() {
       const choice = $.cond($.external<boolean>("condition"), $.object({ ok: true }), $.object({ ok: true }))
-      return yield* $.const("actual", $.call($.external<(v: { ok: true }) => number>("consume"), choice))
+      return yield* $.const("actual", $.external<(v: { ok: true }) => number>("consume")(choice))
     }),
   },
   mappedAliasCapture: {
@@ -664,7 +664,7 @@ export const cases = {
       })
       const args = [bad, {}].filter((value) => value !== undefined)
       // @ts-expect-error array common-type inference cannot conceal an invalid arrow
-      const call = $.call($.external<(...values: {}[]) => void>("consume"), ...args)
+      const call = $.external<(...values: {}[]) => void>("consume")(...args)
       return yield* $.const("actual", call)
     }),
   },
@@ -672,7 +672,7 @@ export const cases = {
     ambient: "declare const obj: { a: number; b: string } | { a: string; b: number };",
     program: $.build(function*() {
       const key: "a" | "b" = Math.random() < 2 ? "a" : "b"
-      yield* $.assign($.prop($.external<{ a: number; b: string } | { a: string; b: number }>("obj"), key), 1)
+      yield* $.assign($.external<{ a: number; b: string } | { a: string; b: number }>("obj")[key], 1)
       return yield* $.const("actual", 1)
     }),
   },
@@ -680,7 +680,7 @@ export const cases = {
     ambient: "declare const obj: { a: number; b: string } | { a: string; b: number };",
     program: $.build(function*() {
       const key: "a" | "b" = Math.random() < 0 ? "a" : "b"
-      yield* $.assign($.prop($.external<{ a: number; b: string } | { a: string; b: number }>("obj"), key), "x")
+      yield* $.assign($.external<{ a: number; b: string } | { a: string; b: number }>("obj")[key], "x")
       return yield* $.const("actual", 1)
     }),
   },
@@ -727,7 +727,7 @@ export const cases = {
           return { ok: true }
         },
       })
-      return yield* $.const("actual", $.call(fn), $.Object({ ok: $.Boolean }))
+      return yield* $.const("actual", fn(), $.Object({ ok: $.Boolean }))
     }),
   },
   optionalBroadReturnAnnotation: {
@@ -744,7 +744,7 @@ export const cases = {
   recursiveRecord: {
     ambient: "type Tree = { value: number; children: Tree[] }; declare function count(tree: Tree): number;",
     program: $.build(function*() {
-      return yield* $.const("actual", $.call($.external<(tree: Tree) => number>("count"), tree))
+      return yield* $.const("actual", $.external<(tree: Tree) => number>("count")(tree))
     }),
   },
   optionalNormalizedWrite: {
@@ -755,7 +755,7 @@ export const cases = {
         body: function*({ b }) {
           const x = yield* $.const("x", $.cond(b, { a: 1 }, { b: 2 }))
           // @ts-expect-error optional reads include undefined, but writes do not
-          yield* $.assign($.prop(x, "a"), $.undefined)
+          yield* $.assign(x.a, $.undefined)
           return x
         },
       })
@@ -999,7 +999,7 @@ export const cases = {
         },
       })
       // @ts-expect-error failed arrow diagnostics cannot be used as call arguments
-      return yield* $.const("actual", $.call($.external<(x: (string | number)[]) => void>("consume"), bad))
+      return yield* $.const("actual", $.external<(x: (string | number)[]) => void>("consume")(bad))
     }),
   },
   rawObject: {
@@ -1042,13 +1042,13 @@ export const cases = {
   },
   nestedRawObject: {
     program: $.build(function*() {
-      return yield* $.const("actual", $.prop($.prop({ inner: { a: 1 } }, "inner"), "a"))
+      return yield* $.const("actual", $.lift({ inner: { a: 1 } }).inner.a)
     }),
   },
   stableObjectField: {
     program: $.build(function*() {
       const field = yield* $.const("field", "a", $.Literal("a"))
-      return yield* $.const("actual", $.prop({ field }, "field"))
+      return yield* $.const("actual", $.lift({ field }).field)
     }),
   },
   contextualObjectReturn: {
@@ -1068,7 +1068,7 @@ export const cases = {
   },
   rawProperty: {
     program: $.build(function*() {
-      return yield* $.const("actual", $.prop(rawObject, "a"))
+      return yield* $.const("actual", rawObject.a)
     }),
   },
   loneReturn: {

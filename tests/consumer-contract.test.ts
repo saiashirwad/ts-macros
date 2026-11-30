@@ -27,7 +27,7 @@ test("consumer operations keep declared, branded and recursive denotations usabl
     assertType<Equal<$.Denotes<typeof fresh>, "draft">>()
     const takeId = $.external<(value: Id) => number>("takeId")
     const takeTree = $.external<(value: Tree) => number>("takeTree")
-    const result = yield* $.const("result", $.add($.call(takeId, savedId), $.call(takeTree, savedTree)))
+    const result = yield* $.const("result", $.add(takeId(savedId), takeTree(savedTree)))
     const status = yield* $.let("status", "draft", $.Union($.Literal("draft"), $.Literal("done")))
     assertType<Equal<$.Denotes<typeof status>, "draft" | "done">>()
     yield* $.assign(status, "done")
@@ -40,14 +40,14 @@ const rejectedConsumerOperations = () => {
   const id = $.external<Id>("id")
   const takeId = $.external<(value: Id) => number>("takeId")
   const tree = $.external<Tree>("tree")
-  $.call(takeId, id)
+  takeId(id)
   // @ts-expect-error a plain string cannot satisfy a branded identifier
-  $.call(takeId, "id")
+  takeId("id")
   // @ts-expect-error unknown is not evidence of a branded identifier
-  $.call(takeId, $.external<unknown>("untrusted"))
-  $.call($.external<(value: Tree) => number>("takeTree"), tree)
+  takeId($.external<unknown>("untrusted"))
+  $.external<(value: Tree) => number>("takeTree")(tree)
   // @ts-expect-error a recursive node must contain children of the same shape
-  $.call($.external<(value: Tree) => number>("takeTree"), { value: 1, children: [{ value: "bad", children: [] }] })
+  $.external<(value: Tree) => number>("takeTree")({ value: 1, children: [{ value: "bad", children: [] }] })
   $.build(function*() {
     const status = yield* $.let("status", "draft", $.Union($.Literal("draft"), $.Literal("done")))
     yield* $.assign(status, "done")
@@ -55,9 +55,9 @@ const rejectedConsumerOperations = () => {
     yield* $.assign(status, "deleted")
     const inferred = yield* $.const("inferred", "draft")
     const acceptsDraft = $.external<(value: "draft") => void>("acceptsDraft")
-    $.call(acceptsDraft, inferred)
+    acceptsDraft(inferred)
     // @ts-expect-error the literal must not widen to arbitrary strings at the call site
-    $.call(acceptsDraft, "done")
+    acceptsDraft("done")
     return status
   })
 }

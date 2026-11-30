@@ -40,7 +40,7 @@ test("arrows honor the function spec's return annotation and type parameters", (
     },
   })
   const program = $.build(function*() {
-    const call = $.call($.instantiate(identity, $.Number), 1)
+    const call = $.instantiate(identity, $.Number)(1)
     assert.equal($.isTypeof(call, "number").type, $.Number)
     const result = yield* $.const("result", call)
     expectTypeOf<$.Denotes<typeof result>>().toEqualTypeOf<number>()
@@ -62,7 +62,7 @@ const invalidArrows = () => {
   // @ts-expect-error an error result cannot initialize a binding
   $.const("bad", badLift)
   // @ts-expect-error an error result cannot be called
-  $.call(badLift)
+  badLift()
   const badFinal = $.arrow({
     returns: $.Number,
     body: function*() {

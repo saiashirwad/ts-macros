@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url"
 
 import type * as $ from "ts-macros"
 import { emitTs } from "ts-macros/emit"
+import { nodeOf } from "ts-macros/ir"
 import { type Block, block } from "../src/block.ts"
 import { makeStatement } from "../src/node.ts"
 import type { Program } from "../src/program.ts"
@@ -97,7 +98,7 @@ export const emittedTypecheck = (fixture: URL, cases: Readonly<Record<string, Ex
     ]
     const files = Object.entries(cases).map(([name, row]) => {
       const { program } = row
-      const binding = bindingNames(program.statements).get(program.result.id)
+      const binding = bindingNames(program.statements).get(nodeOf(program.result).id)
       if (binding === undefined) throw new Error(`case "${name}" must return a declared binding`)
       const source = `${row.ambient ?? ""}\n${emitTs(program)}\nexport { ${binding} };`
       const file = join(dir, `${name}.ts`)

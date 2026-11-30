@@ -32,7 +32,7 @@ export const cases = {
   expression: {
     ambient: "declare function takeNumber(value: number): number;",
     program: $.build(function*() {
-      return yield* $.const("total", $.add($.call($.external<(value: number) => number>("takeNumber"), 1), 2))
+      return yield* $.const("total", $.add($.external<(value: number) => number>("takeNumber")(1), 2))
     }),
   },
   objectFields: {
@@ -52,7 +52,7 @@ export const cases = {
           return value
         },
       })
-      return yield* $.const("same", $.call($.instantiate(identity, $.Number), 7))
+      return yield* $.const("same", $.instantiate(identity, $.Number)(7))
     }),
   },
 } satisfies Record<string, ExactCase>

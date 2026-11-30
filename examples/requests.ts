@@ -72,7 +72,7 @@ export const program = $.build(function*() {
     params: [$.param("fields", UserFields), $.param("route", Route)],
     returns: $.String,
     body: function*({ fields, route }) {
-      const id = yield* $.const("id", $.prop($.prop(fields, "id"), "raw"), Id)
+      const id = yield* $.const("id", fields.id.raw, Id)
       return $.template`${route} ${id}`
     },
   })
@@ -80,16 +80,16 @@ export const program = $.build(function*() {
   const settle = yield* $.fn("settle", {
     params: [$.param("raw", $.String), $.param("limit", $.Number)],
     returns: Settled,
-    body: ({ raw, limit }) => $.call(parse, raw, limit),
+    body: ({ raw, limit }) => parse(raw, limit),
   })
 
   const user = yield* $.const("user", {
     id: { raw: "u_1" },
     limit: { raw: 20 },
   }, UserFields)
-  const chosen = yield* $.const("chosen", $.call($.instantiate(select, UserFields), user))
-  const line = yield* $.const("line", $.call(present, chosen, "/users"))
-  const outcome = yield* $.const("outcome", $.call(settle, "u_1", 20))
+  const chosen = yield* $.const("chosen", $.instantiate(select, UserFields)(user))
+  const line = yield* $.const("line", present(chosen, "/users"))
+  const outcome = yield* $.const("outcome", settle("u_1", 20))
 
   // @ts-expect-error - Result's E must extend number
   $.Apply(Result, [$.String, $.String])

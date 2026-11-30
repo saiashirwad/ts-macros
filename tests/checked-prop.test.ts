@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import * as $ from "ts-macros"
 import { emitJs } from "ts-macros/emit"
+import { nodeOf } from "ts-macros/ir"
 import { assertType, type Equal } from "./typing.ts"
 
 const object = $.external("row", $.Object({ age: $.Number, name: $.String }))
@@ -10,12 +11,12 @@ test("saved rows retain declared field types and widen fresh fields", () => {
   $.build(function*() {
     const declared = yield* $.let("declared", $.external("row", $.Object({ value: $.Literal("draft") })))
     const fresh = yield* $.let("fresh", { value: "draft" })
-    const literal = $.prop(declared, "value")
+    const literal = declared.value
     const text = $.checkedProp(fresh, "value", $.String)
     assertType<Equal<$.Denotes<typeof literal>, "draft">>()
     assertType<Equal<$.Denotes<typeof text>, string>>()
-    assert.equal(literal.type.value, "draft")
-    assert.equal(text.type, $.String)
+    assert.equal(nodeOf(literal).type.value, "draft")
+    assert.equal(nodeOf(text).type, $.String)
   })
 })
 
@@ -62,14 +63,14 @@ test("checked property projection accepts structurally equal enum witnesses", ()
   const descriptor = $.Union($.Literal("free"), $.Literal("pro"))
   const row = $.external("row", $.Object({ plan: descriptor }))
   const projected = $.checkedProp(row, "plan", $.Union($.Literal("pro"), $.Literal("free")))
-  assert.equal(projected.kind, "prop")
+  assert.equal(nodeOf(projected).kind, "prop")
   assert.throws(() => $.checkedProp(row, "plan", $.String), /does not match/)
 })
 
 const containerTypeChecks = () => {
   const numbers = $.external("numbers", $.Array($.Number))
   // @ts-expect-error: array push retains its element type
-  $.call($.prop(numbers, "push"), "wrong")
+  numbers.push("wrong")
   return $.build(function*() {
     const count = yield* $.let("count", 0)
     // @ts-expect-error: assignment retains its target type

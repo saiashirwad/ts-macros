@@ -10,16 +10,18 @@ export const editorProgram = $.build(function*() {
   const status = yield* $.let("status", "draft", $.Union($.Literal("draft"), $.Literal("done")))
   yield* $.assign(status, "done")
   const row = yield* $.const("row", $.object({ label: "draft", count: 1 }))
+  const children = savedTree.children
+  const uppercase = row.label.toUpperCase()
   const takeTree = $.external<(value: Tree) => number>("takeTree")
-  const result = yield* $.const("result", $.add($.call(takeTree, savedTree), 1))
+  const result = yield* $.const("result", $.add(takeTree(savedTree), 1))
   const identity = $.arrow({
     typeParams: [$.TypeParam("T")],
     params: ({ T }) => [$.param("value", T)],
     returns: ({ T }) => T,
     body: ({ value }) => value,
   })
-  const same = yield* $.const("same", $.call($.instantiate(identity, $.Number), 7))
-  return { savedId, savedTree, fresh, status, row, result, same }
+  const same = yield* $.const("same", $.instantiate(identity, $.Number)(7))
+  return { savedId, savedTree, fresh, status, row, children, uppercase, result, same }
 })
 
 export type RowValue = $.Denotes<typeof editorProgram.result.row>

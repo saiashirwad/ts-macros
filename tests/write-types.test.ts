@@ -5,8 +5,8 @@ import { assertType } from "./typing.ts"
 import type { Equal } from "./typing.ts"
 
 test("lvalue write types are independent of their read types", () => {
-  const optional = $.prop($.external<{ a?: number }>("optional"), "a")
-  const explicit = $.prop($.external<{ a?: number | undefined }>("explicit"), "a")
+  const optional = $.external<{ a?: number }>("optional").a
+  const explicit = $.external<{ a?: number | undefined }>("explicit").a
   const tuple = $.index($.external<[number, string]>("tuple"), $.external<0 | 1>("i"))
   const shared = $.index($.external<[number | string, number | boolean]>("shared"), $.external<0 | 1>("i"))
   assertType<Equal<$.Denotes<typeof optional>, number | undefined>>()
@@ -38,11 +38,11 @@ test("optional tuple writes exclude only implicit undefined", () => {
 test("property writes intersect keys after combining union receivers", () => {
   const key: "a" | "b" = Math.random() < 2 ? "a" : "b"
   const obj = $.external<{ a: number; b: string } | { a: string; b: number }>("obj")
-  const target = $.prop(obj, key)
+  const target = obj[key]
   assertType<Equal<$.WriteType<typeof target>, number | string>>()
   $.assign(target, 1)
   $.assign(target, "x")
-  const single = $.prop($.external<{ a: number; b: string }>("single"), key)
+  const single = $.external<{ a: number; b: string }>("single")[key]
   assertType<Equal<$.WriteType<typeof single>, never>>()
   // @ts-expect-error without a receiver union every key must accept the value
   $.assign(single, 1)

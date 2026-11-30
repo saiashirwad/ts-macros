@@ -415,7 +415,14 @@ export const propType = (object: Ty | undefined, key: string): Ty | undefined =>
   return field.optional ? lub([field.type, Type.Undefined]) : field.type
 }
 
-export type PropResult<O, K extends keyof O> = {} extends Pick<O, K> ? O[K] | undefined : O[K]
+/** Keep declared fields when an open index signature also covers their keys. */
+export type DeclaredKeys<O> = keyof { [K in keyof O as {} extends Record<K, never> ? never : K]: O[K] }
+
+export type PropResult<O, K extends keyof O> =
+    K extends DeclaredKeys<O> ?
+      Pick<O, K> extends Required<Pick<O, K>> ? O[K]
+    : O[K] | undefined
+  : O[K] | undefined
 
 const tupleReadType = (tuple: Type.Tuple, index: Type.Type<any> | undefined): Type.Type<any> | undefined => {
   const node = index as Type.AnyType | undefined
@@ -431,6 +438,10 @@ const indexReadType = (object: Type.Type<any> | undefined, index: Type.Type<any>
   const node = object as Type.AnyType | undefined
   if (node?.kind === "array") return lub([node.element, Type.Undefined])
   if (node?.kind === "tuple") return tupleReadType(node, index)
+  if (node?.kind === "object") {
+    const key = index as Type.AnyType | undefined
+    if (key?.kind === "literal" && typeof key.value === "number") return propType(node, String(key.value)) ?? Type.IndexedAccess(node, key)
+  }
   if (node?.kind === "union") {
     const reads = node.members.map((member) => indexReadType(member, index))
     return reads.every((read) => read !== undefined) ? lub(reads) : undefined

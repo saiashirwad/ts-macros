@@ -3,6 +3,7 @@ import { test } from "node:test"
 
 import * as $ from "ts-macros"
 import { emitTs } from "ts-macros/emit"
+import { nodeOf } from "ts-macros/ir"
 import type { AnyType, TypeRef } from "ts-macros/ir"
 import { sameType } from "../src/types/algebra.ts"
 
@@ -16,21 +17,21 @@ test("shadowed bindings keep distinct identities and types", () => {
     outer = yield* $.const("value", $.lift(1))
     yield* $.if($.lift(true), function*() {
       inner = yield* $.const("value", $.lift("inner"))
-      yield* $.do($.call($.external<any>("use"), outer, inner))
+      yield* $.do($.external<(...args: unknown[]) => void>("use")(outer, inner))
     })
     return outer
   })
 
-  assert.notEqual(outer.id, inner.id)
-  assert.equal(literalValue(outer.type), 1)
-  assert.equal(literalValue(inner.type), "inner")
+  assert.notEqual(nodeOf(outer).id, nodeOf(inner).id)
+  assert.equal(literalValue(nodeOf(outer).type), 1)
+  assert.equal(literalValue(nodeOf(inner).type), "inner")
 })
 
 test("local bindings are freshened around imported names", () => {
   const imported = $.external<{ readonly read: () => string }>("files", { from: "files" })
   const program = $.build(function*() {
     const local = yield* $.const("files", $.lift(1))
-    yield* $.do($.call($.prop(imported, "read")))
+    yield* $.do(imported.read())
     return local
   })
 
@@ -48,7 +49,7 @@ test("a helper may declare the same const hint twice in one scope", () => {
     yield* $.const("sum", $.add(first, second))
     return { first, second }
   })
-  assert.notEqual(program.result.first.id, program.result.second.id)
+  assert.notEqual(nodeOf(program.result.first).id, nodeOf(program.result.second).id)
   assert.equal(emitTs(program), "const tmp = 1;\nconst tmp_2 = 1;\nconst sum = tmp + tmp_2;")
 })
 

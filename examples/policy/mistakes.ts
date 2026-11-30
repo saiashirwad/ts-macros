@@ -4,13 +4,13 @@ import { Expr, Policy } from "./lib/policy.ts"
 export const mistakes = () =>
   Policy.gen(function*() {
     const placement = yield* warehouse.placement()
-    const job = Expr.prop(placement, "job")
+    const job = placement.job
 
     // @ts-expect-error "forklift-certificate" is not a Requirement
     yield* warehouse.require("forklift-certificate")
 
     // @ts-expect-error a placement has no salary
-    Expr.prop(placement, "salary")
+    void placement.salary
 
     // @ts-expect-error job is a string, not a number
     Expr.eq(job, 5)

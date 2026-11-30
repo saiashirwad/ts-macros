@@ -3,6 +3,7 @@ import { test } from "node:test"
 
 import * as $ from "ts-macros"
 import { emitJs, emitTs } from "ts-macros/emit"
+import { nodeOf } from "ts-macros/ir"
 import { createTarget, emitTextProgram } from "../targets/ecmascript.ts"
 
 const evaluated = (value: $.Expr<any>): unknown => {
@@ -23,8 +24,8 @@ test("a program without type annotations emits identical TypeScript and JavaScri
 })
 
 test("a numeric literal can be the receiver of a member access", () => {
-  assert.equal(evaluated($.call($.prop($.lift(1), "toFixed"))), "1")
-  assert.equal(evaluated($.call($.prop($.lift(-1), "toFixed"))), "-1")
+  assert.equal(evaluated($.lift(1).toFixed()), "1")
+  assert.equal(evaluated($.lift(-1).toFixed()), "-1")
   assert.equal(evaluated($.sub($.lift(2), $.lift(-1))), 3)
 })
 
@@ -60,7 +61,7 @@ test("tagged templates preserve cooked parts and staged substitutions", () => {
   const name = $.lift("Ada")
   assert.equal(evaluated($.template`\`\${${name}}\n${7}`), "`${Ada}\n7")
   const format = $.arrow({ body: () => $.template`first\r\n${name}\rlast\nline` })
-  assert.equal(evaluated($.call(format)), "first\r\nAda\rlast\nline")
+  assert.equal(evaluated(format()), "first\r\nAda\rlast\nline")
 })
 
 test("undefined refers to the stage-2 value even inside a scope that binds the name", () => {
@@ -69,7 +70,7 @@ test("undefined refers to the stage-2 value even inside a scope that binds the n
     yield* $.const("result", { nil: null, missing: $.undefined })
   })
   assert.deepEqual(new Function(`${emitJs(program)}\nreturn result`)(), { nil: null, missing: undefined })
-  assert.equal($.undefined.type, $.Undefined)
+  assert.equal(nodeOf($.undefined).type, $.Undefined)
 })
 
 test("numeric negation handles nested minus and signed zero", () => {
@@ -77,7 +78,7 @@ test("numeric negation handles nested minus and signed zero", () => {
   assert.ok(Object.is(evaluated($.neg(0)), -0))
   const count = $.external("count", $.BigInt)
   const negative = $.neg(count)
-  assert.equal(negative.type, $.BigInt)
+  assert.equal(nodeOf(negative).type, $.BigInt)
   const program = $.build(function*() {
     yield* $.const("result", negative)
   })
@@ -100,13 +101,15 @@ test("imports and globals cannot share an emitted name", () => {
   const global = $.external<{ readonly value: string }>("shared")
   const program = $.build(function*() {
     yield* $.if($.lift(true), function*() {
-      yield* $.do($.prop(imported, "value"))
+      yield* $.do(imported.value)
     })
-    yield* $.do($.call($.arrow({
-      body: function*() {
-        return $.prop(global, "value")
-      },
-    })))
+    yield* $.do(
+      $.arrow({
+        body: function*() {
+          return global.value
+        },
+      })(),
+    )
     return null
   })
 
@@ -121,10 +124,10 @@ test("repeated imports and globals with unambiguous names are allowed", () => {
   const global = $.external<{ readonly value: number }>("hostValue")
   const repeatedGlobal = $.external<{ readonly value: number }>("hostValue")
   const program = $.build(function*() {
-    yield* $.do($.prop(imported, "first"))
-    yield* $.do($.prop(repeatedImport, "second"))
-    yield* $.do($.prop(global, "value"))
-    yield* $.do($.prop(repeatedGlobal, "value"))
+    yield* $.do(imported.first)
+    yield* $.do(repeatedImport.second)
+    yield* $.do(global.value)
+    yield* $.do(repeatedGlobal.value)
     return null
   })
 
@@ -136,7 +139,7 @@ test("repeated imports and globals with unambiguous names are allowed", () => {
 
 test("a reserved word is a fine property name and an invalid binding name", () => {
   const property = $.build(function*() {
-    yield* $.do($.prop($.external<{ default: number }>("mod"), "default"))
+    yield* $.do($.external<{ default: number }>("mod").default)
     return null
   })
   const binding = $.build(function*() {
@@ -168,7 +171,7 @@ test("reusing a target keeps binding names local to each emitted program", () =>
   const imported = $.external<{ value: number }>("value", { from: "external-package" })
   const collision = $.build(function*() {
     const local = yield* $.const("value", 1)
-    yield* $.do($.add(local, $.prop(imported, "value")))
+    yield* $.do($.add(local, imported.value))
     return null
   })
   const independent = $.build(function*() {

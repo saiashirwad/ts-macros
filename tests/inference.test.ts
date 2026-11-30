@@ -2,13 +2,14 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import * as $ from "ts-macros"
 import { emitTs } from "ts-macros/emit"
+import { nodeOf } from "ts-macros/ir"
 import type { AnyType, BuiltFunction, Statement } from "ts-macros/ir"
 import { type FnRef } from "../src/expr.ts"
 import type { Logical, Primitive } from "../src/types/nodes.ts"
 
 import { logicalType, substitute } from "../src/types/algebra.ts"
 
-const typeNode = (expr: $.Expr<any>): AnyType | undefined => expr.type as AnyType | undefined
+const typeNode = (expr: $.Expr<any>): AnyType | undefined => nodeOf(expr).type as AnyType | undefined
 
 const declarationType = (statement: Statement): AnyType | undefined => (statement as { readonly type?: $.Type<any> }).type as AnyType | undefined
 
@@ -53,8 +54,8 @@ test("logical operators preserve TypeScript truthiness edges at runtime", () => 
 
   const negativeZeroAnd = $.and($.lift(-0), $.lift("right"))
   const negativeZeroOr = $.or($.lift(-0), $.lift("right"))
-  assert.equal(Object.is((negativeZeroAnd.type as $.Literal).value, -0), true)
-  assert.equal((negativeZeroOr.type as $.Literal).value, "right")
+  assert.equal(Object.is((nodeOf(negativeZeroAnd).type as $.Literal).value, -0), true)
+  assert.equal((nodeOf(negativeZeroOr).type as $.Literal).value, "right")
 })
 
 test("a logical type annotation must resolve its truthy and falsy alternatives before emission", () => {
@@ -110,8 +111,8 @@ test("generic function instantiation enforces arity and constraints", () => {
       },
     })
     const valid = $.instantiate(identity, $.Literal("valid"))
-    assert.equal(valid.typeArgs.length, 1)
-    assert.equal((valid.typeArgs[0] as $.Literal).value, "valid")
+    assert.equal(nodeOf(valid).typeArgs.length, 1)
+    assert.equal((nodeOf(valid).typeArgs[0] as $.Literal).value, "valid")
     $.instantiate(identity, $.Any)
     // @ts-expect-error - unknown does not extend string
     $.instantiate(identity, $.Unknown)
@@ -143,7 +144,7 @@ test("generic applications substitute earlier arguments into dependent constrain
       },
     })
     const valid = $.instantiate(pairFn, $.String, $.Literal("valid"))
-    assert.equal(valid.typeArgs.length, 2)
+    assert.equal(nodeOf(valid).typeArgs.length, 2)
     // @ts-expect-error - U must extend the argument supplied for T
     $.instantiate(pairFn, $.Literal("specific"), $.String)
     return null
@@ -154,7 +155,7 @@ test("a body calling a function declared later still gets a return type", () => 
   const program = $.build(function*() {
     const first = yield* $.fn("first", {
       body: function*() {
-        return $.call(second)
+        return second()
       },
     })
     const second: FnRef<[], number, []> = yield* $.fn("second", {

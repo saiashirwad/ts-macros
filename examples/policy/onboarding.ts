@@ -14,9 +14,9 @@ const depot = defineDomain({
 // 2. A policy on top: branch on the job, and inside a job on the worker's evidence.
 const policy = Policy.gen(function*() {
   const placement = yield* depot.placement()
-  const job = Expr.prop(placement, "job")
-  const worker = Expr.prop(placement, "workerId")
-  const startsAt = Expr.prop(placement, "startsAt")
+  const job = placement.job
+  const worker = placement.workerId
+  const startsAt = placement.startsAt
 
   const certification = yield* depot.evidence.find({ worker, kind: "forklift-certification" })
   const certified = yield* depot.evidence.validAt(certification, startsAt)

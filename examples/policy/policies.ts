@@ -14,7 +14,7 @@ export const v2 = Policy.gen(function*() {
 export const permits = Policy.gen(function*() {
   const today = yield* warehouse.today()
   const worker = yield* warehouse.worker()
-  const expires = Expr.prop(worker, "permitExpiresDay")
+  const expires = worker.permitExpiresDay
 
   yield* warehouse.when(Expr.gte(today, Expr.sub(expires, 30)), function*() {
     yield* warehouse.assign("i9-supplement-b")

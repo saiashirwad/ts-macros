@@ -46,7 +46,7 @@ const repro = () => {
       },
     })
     // @ts-expect-error absent annotations widen the plain return to string
-    return yield* $.const("actual", $.call(fn), $.Literal("A"))
+    return yield* $.const("actual", fn(), $.Literal("A"))
   })
   const annotation = $.Object({ ok: $.Literal(true) })
   const optionalObject = Math.random() < 2 ? undefined : annotation
@@ -58,7 +58,7 @@ const repro = () => {
       },
     })
     // @ts-expect-error absent annotations widen the plain field to boolean
-    return yield* $.const("actual", $.call(fn), annotation)
+    return yield* $.const("actual", fn(), annotation)
   })
   const optionalArrow = $.arrow({
     returns: optionalLiteral,
@@ -67,6 +67,6 @@ const repro = () => {
     },
   })
   // @ts-expect-error arrows also account for unannotated inference
-  $.const("actual", $.call(optionalArrow), $.Literal("A"))
+  $.const("actual", optionalArrow(), $.Literal("A"))
 }
 void repro

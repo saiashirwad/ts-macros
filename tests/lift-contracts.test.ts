@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import * as $ from "ts-macros"
+import { type NodeOf, nodeOf } from "ts-macros/ir"
 import type { CheckLiftable, ContextualValue, Value } from "../src/expr.ts"
 import type { FailedCheck } from "../src/node.ts"
 import { assertType } from "./typing.ts"
@@ -17,8 +18,8 @@ test("structural lift checks accept recursive and optional records", () => {
   assertType<Equal<CheckLiftable<any>, []>>()
   const tree: Tree = { value: 1, children: [] }
   const branch: Branch = { value: 2 }
-  assert.equal($.lift(tree).kind, "object")
-  assert.equal($.lift(branch).kind, "object")
+  assert.equal(nodeOf($.lift(tree)).kind, "object")
+  assert.equal(nodeOf($.lift(branch)).kind, "object")
 })
 
 test("structural lift checks reject records with erased fields", () => {
@@ -43,18 +44,18 @@ test("conditional targets recover fresh fields without changing contextual denot
   const literal = $.object({ ok: true })
   const choice = $.cond(true, literal, literal)
   assertType<Equal<$.Denotes<typeof literal>, { ok: boolean }>>()
-  assertType<Equal<ContextualValue<typeof literal>, { ok: true }>>()
+  assertType<Equal<ContextualValue<NodeOf<typeof literal>>, { ok: true }>>()
   assertType<Equal<$.Denotes<typeof choice>, { ok: boolean }>>()
-  assertType<Equal<ContextualValue<typeof choice>, { ok: boolean }>>()
+  assertType<Equal<ContextualValue<NodeOf<typeof choice>>, { ok: boolean }>>()
   const consume = $.external<(value: { ok: true }) => number>("consume")
-  const target = $.prop($.external<{ value: { ok: true } }>("target"), "value")
-  assert.equal($.call(consume, choice).kind, "call")
+  const target = $.external<{ value: { ok: true } }>("target").value
+  assert.equal(nodeOf(consume(choice)).kind, "call")
   assert.equal($.assign(target, choice).kind, "assign")
   $.build(function*() {
     const stored = yield* $.const("stored", choice)
-    assertType<Equal<ContextualValue<typeof stored>, { ok: boolean }>>()
+    assertType<Equal<ContextualValue<NodeOf<typeof stored>>, { ok: boolean }>>()
     // @ts-expect-error stored refs cannot recover conditional branch freshness
-    $.call(consume, stored)
+    consume(stored)
     // @ts-expect-error stored refs cannot recover conditional branch freshness
     $.assign(target, stored)
     return stored

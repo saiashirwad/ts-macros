@@ -9,9 +9,7 @@ import {
   type Denotes,
   type Expr,
   type Index,
-  type IndexWriteType,
   type Lift,
-  lift,
   not,
   type Prop,
   type Ref,
@@ -20,7 +18,8 @@ import {
 } from "./expr.ts"
 import { type CheckComplement, type Complement, type Guard, initializeAlias } from "./guard.ts"
 import { type BindingId, freshBindingId, makeStatement, type ValueBinding, type Yieldable } from "./node.ts"
-import type { Equal, Type } from "./types/index.ts"
+import { type Expr as AuthorExpr, type Handle, liftNode, type NodeOf, nodeOf, type Ref as Binding } from "./proxy.ts"
+import type { Type } from "./types/index.ts"
 import { type ElementMetadata, type ElementOf, elementType, isFresh } from "./typing.ts"
 import { walk } from "./walk.ts"
 
@@ -55,51 +54,31 @@ export interface ReturnStatement<E extends Expr<any> = Expr<any>> extends Yielda
 }
 
 const return_ = <const E>(value: E, ..._check: CheckLiftable<E>): ReturnStatement<Lift<E>> =>
-  makeStatement({ kind: "return", value: lift(value as never) as Lift<E> })
+  makeStatement({ kind: "return", value: liftNode(value) })
 
 export interface ThrowStatement extends Yieldable {
   readonly kind: "throw"
   readonly value: Expr<any>
 }
 
-const throw_ = <const E>(value: E, ..._check: CheckLiftable<E>): ThrowStatement => makeStatement({ kind: "throw", value: lift(value as never) })
+const throw_ = <const E>(value: E, ..._check: CheckLiftable<E>): ThrowStatement => makeStatement({ kind: "throw", value: liftNode(value) })
 
 export interface ExprStatement extends Yieldable {
   readonly kind: "expr-statement"
   readonly expr: Expr<any>
 }
 
-const do_ = <const E>(expr: E, ..._check: CheckLiftable<E>): ExprStatement => makeStatement({ kind: "expr-statement", expr: lift(expr as never) })
+const do_ = <const E>(expr: E, ..._check: CheckLiftable<E>): ExprStatement => makeStatement({ kind: "expr-statement", expr: liftNode(expr) })
 
-/** what can be assigned to */
-export type LValue =
-  | Ref<any, true>
-  | Prop<Expr<any>, string>
-  | Index<Expr<readonly unknown[]>, Expr<number>>
+export type LValue = Ref<any, true> | Prop | Index
 
-type IsReadonly<O, K extends keyof O> = Equal<Pick<O, K>, { -readonly [P in K]: O[P] }> extends true ? false : true
+// A union of possible targets can only accept a value writable through every target.
+type Writer<N extends LValue> = N extends Prop<any, infer W> | Index<any, infer W> ? (value: W) => void : (value: Denotes<N>) => void
 
-// Required removes only the implicit undefined of an optional property;
-// an explicitly declared undefined remains assignable. Keep receiver unions
-// together for each key, then intersect writes through possible keys, just as
-// TypeScript checks a union-key access on a union receiver.
-type PropWriters<O, K extends keyof O> = K extends keyof O ? (value: Required<Pick<O, K>>[K]) => void : never
-type PropWriteType<O, K extends keyof O> = PropWriters<O, K> extends (value: infer Value) => void ? Value : never
+/** The stage-2 type accepted by an assignment through this binding or member. */
+export type WriteType<T extends Handle<LValue>> = Writer<NodeOf<T>> extends (value: infer W) => void ? W : never
 
-/** the value type accepted when writing a target, or `never` when it is readonly */
-export type WriteType<T extends LValue> =
-    T extends Prop<infer O, infer K> ? PropWriteType<Denotes<O>, K>
-  : T extends Index<infer O, infer I> ?
-      O extends Expr<any[]> ? IndexWriteType<Denotes<O>, I>
-    : never
-  : Denotes<T>
-
-type CheckWritable<T extends LValue> =
-    T extends Prop<infer O, infer K> ?
-      IsReadonly<Denotes<O>, K> extends true ? ["cannot assign to a readonly target"]
-    : []
-  : [WriteType<T>] extends [never] ? ["cannot assign to a readonly target"]
-  : []
+type CheckWritable<T extends Handle<LValue>> = [WriteType<T>] extends [never] ? ["cannot assign to a readonly target"] : []
 
 export interface AssignStatement<T extends LValue = LValue, V extends Expr<any> = Expr<any>> extends Yieldable {
   readonly kind: "assign"
@@ -107,7 +86,7 @@ export interface AssignStatement<T extends LValue = LValue, V extends Expr<any> 
   readonly value: V
 }
 
-export const assign = <const T extends LValue, const V>(
+export const assign = <const T extends Handle<LValue>, const V>(
   target: T,
   value: V,
   ..._check: [
@@ -115,7 +94,7 @@ export const assign = <const T extends LValue, const V>(
     ...CheckWritable<T>,
     ...CheckContextual<Lift<V>, WriteType<T>>,
   ]
-): AssignStatement<T, Lift<V>> => makeStatement({ kind: "assign", target, value: lift(value as never) as Lift<V> })
+): AssignStatement<NodeOf<T>, Lift<V>> => makeStatement({ kind: "assign", target: nodeOf(target), value: liftNode(value) })
 
 export interface BreakStatement extends Yieldable {
   readonly kind: "break"
@@ -150,7 +129,7 @@ export interface IfStatement<P extends Phase = Phase> extends Yieldable {
   readonly else?: Block<Statement<P>> | undefined
 }
 
-type Narrowed<A> = Ref<A, false> & { readonly type: Type<A> }
+type Narrowed<A> = Binding<A, false, false, [], Type<A>>
 type BindingBody<A = any> = (binding: Narrowed<A>) => Generator<Statement, void, unknown>
 type GeneratorYield<B> = B extends (...args: any[]) => Generator<infer Y, any, any> ? Y : never
 type GuardedValue<G> = G extends Guard<infer A> ? A : never
@@ -178,18 +157,28 @@ interface ElseClause {
   readonly nameHint: string
 }
 
-const subjectHint = (guard: Guard<any>): string => guard.subject.kind === "ref" ? (guard.subject as Ref<any>).nameHint : "narrowed"
-
-function* saveSubject(guard: Guard<any>, preserveType = false): Generator<BindingDeclaration, Expr<any>, unknown> {
-  if (preserveType) return yield* Decl.const("subject", initializeAlias(guard.subject.type, guard.subject, true))
-  if (guard.subject.kind === "ref") return guard.subject
-  return yield* (isFresh(guard.subject) ? Decl.const("subject", guard.subject, guard.subject.type) : Decl.const("subject", guard.subject))
+const subjectHint = (guard: Guard<any>): string => {
+  const subject = nodeOf(guard.subject) as AnyExpr
+  return subject.kind === "ref" ? subject.nameHint : "narrowed"
 }
 
-function* alias<A>(nameHint: string, subject: Expr<any>, type: Type<A>, preserveType = false): Generator<BindingDeclaration, Narrowed<A>, unknown> {
+function* saveSubject(guard: Guard<any>, preserveType = false): Generator<BindingDeclaration, AuthorExpr<any>, unknown> {
+  const { subject } = guard
+  const node = nodeOf(subject)
+  if (preserveType) return yield* Decl.const("subject", initializeAlias(node.type, subject, true))
+  if (node.kind === "ref") return subject
+  return yield* (isFresh(node) ? Decl.const("subject", subject, node.type) : Decl.const("subject", subject))
+}
+
+function* alias<A>(
+  nameHint: string,
+  subject: AuthorExpr<any>,
+  type: Type<A>,
+  preserveType = false,
+): Generator<BindingDeclaration, Narrowed<A>, unknown> {
   const id = freshBindingId()
   const expr = initializeAlias(type, subject, preserveType)
-  yield makeStatement<BindingDeclaration>({ kind: "const-declaration", id, nameHint, expr, annotation: type, type })
+  yield makeStatement<BindingDeclaration>({ kind: "const-declaration", id, nameHint, expr: nodeOf(expr), annotation: type, type })
   return ref(id, nameHint, type, false, false) as Narrowed<A>
 }
 
@@ -201,7 +190,7 @@ const referencedBindings = (expression: Expr<any>): BindingId[] => {
   return ids
 }
 
-const materializeElse = (otherwise: ElseClause, guard?: Guard<any>, subject?: Expr<any>): Block => {
+const materializeElse = (otherwise: ElseClause, guard?: Guard<any>, subject?: AuthorExpr<any>): Block => {
   const type = guard?.complement
   if (subject === undefined || type === undefined) return materializeVoid(otherwise.body)
 
@@ -209,9 +198,10 @@ const materializeElse = (otherwise: ElseClause, guard?: Guard<any>, subject?: Ex
   // Keep the declaration when a pending function may close over it.
   const { statements, result: binding } = drain(() => alias(otherwise.nameHint, subject, type, true))
   const body = materializeVoid(() => otherwise.body(binding))
+  const id = nodeOf(binding).id
   let used = false
   walk(body, (node) => {
-    if ((node.kind === "ref" && node.id === binding.id) || (node.kind === "function-declaration" && node.phase === "pending")) used = true
+    if ((node.kind === "ref" && node.id === id) || (node.kind === "function-declaration" && node.phase === "pending")) used = true
   })
   if (used) body.statements.unshift(...statements)
   return body
@@ -223,21 +213,22 @@ function* materializeIf(
   tested = new Set<BindingId>(),
 ): Generator<BindingDeclaration | IfStatement, void, unknown> {
   const built: IfClause[] = []
-  let last: { guard: Guard<any>; subject: Expr<any> } | undefined
+  let last: { guard: Guard<any>; subject: AuthorExpr<any> } | undefined
   let rest: Block | undefined
   for (const [index, clause] of clauses.entries()) {
     if ("guard" in clause) {
       const { guard, body, nameHint } = clause
       // A prior test can narrow the same binding, even when it was a plain boolean condition.
-      const preserveType = referencedBindings(guard.subject).some((id) => tested.has(id))
-      if (index > 0 && (guard.subject.kind !== "ref" || preserveType)) {
+      const original = nodeOf(guard.subject)
+      const preserveType = referencedBindings(original).some((id) => tested.has(id))
+      if (index > 0 && (original.kind !== "ref" || preserveType)) {
         rest = materializeVoid(() => materializeIf(clauses.slice(index), otherwise, tested))
         break
       }
       const subject = yield* saveSubject(guard, preserveType)
       last = { guard, subject }
       built.push({
-        condition: guard.test(subject),
+        condition: nodeOf(guard.test(subject)),
         body: materializeVoid(function*() {
           yield* body(yield* alias(nameHint, subject, guard.type))
         }),
@@ -253,10 +244,10 @@ function* materializeIf(
   yield statement
 }
 
-const clauseOf = (condition: Expr<boolean> | boolean | Guard<any>, body: BindingBody, nameHint?: string): Clause =>
+const clauseOf = (condition: AuthorExpr<boolean> | boolean | Guard<any>, body: BindingBody, nameHint?: string): Clause =>
   typeof condition === "object" && "subject" in condition
     ? { guard: condition, body, nameHint: nameHint ?? subjectHint(condition) }
-    : { condition: lift(condition), body: body as Body<void, Statement> }
+    : { condition: liftNode(condition), body: body as Body<void, Statement> }
 
 export class IfBuilder<Yields = never, G extends Guard<any> | undefined = undefined, Closed extends boolean = false> {
   declare readonly closed: Closed
@@ -282,7 +273,7 @@ export class IfBuilder<Yields = never, G extends Guard<any> | undefined = undefi
     body: B,
     ...check: [...CheckLiftable<C>, ...CheckBoolean<C>]
   ): IfBuilder<Yields | GeneratorYield<B>>
-  elseIf(condition: Expr<boolean> | boolean | Guard<any>, body: BindingBody, nameHint?: string): any {
+  elseIf(condition: AuthorExpr<boolean> | boolean | Guard<any>, body: BindingBody, nameHint?: string): any {
     return new IfBuilder([...this.clauses, clauseOf(condition, body, nameHint)])
   }
 
@@ -309,7 +300,7 @@ function if_<const C, const B extends Body<void, Statement>>(
   body: B,
   ...check: [...CheckLiftable<C>, ...CheckBoolean<C>]
 ): IfBuilder<GeneratorYield<B>>
-function if_(condition: Expr<boolean> | boolean | Guard<any>, body: BindingBody, nameHint?: string): any {
+function if_(condition: AuthorExpr<boolean> | boolean | Guard<any>, body: BindingBody, nameHint?: string): any {
   return new IfBuilder([clauseOf(condition, body, nameHint)])
 }
 
@@ -335,7 +326,7 @@ export class GuardBuilder<Out, Yields = never> {
     if (last !== "return" && last !== "throw" && last !== "break" && last !== "continue") {
       throw new Error("Stmt.guard failure body must end with return, throw, break, or continue")
     }
-    const statement: IfStatement = makeStatement({ kind: "if", clauses: [{ condition: not(condition), body }] })
+    const statement: IfStatement = makeStatement({ kind: "if", clauses: [{ condition: nodeOf(not(condition)), body }] })
     yield statement
     return yield* alias(this.nameHint, subject, value.type)
   }
@@ -382,7 +373,7 @@ const while_ = <const C, const B extends LoopBody<void>>(
   condition: C,
   body: B,
   ..._check: [...CheckLiftable<C>, ...CheckBoolean<C>]
-): WhileBuilder<PhantomReturns<B>> => new WhileBuilder({ condition: lift(condition as never) as Expr<boolean>, body })
+): WhileBuilder<PhantomReturns<B>> => new WhileBuilder({ condition: liftNode(condition), body })
 
 /** declares its loop variable, a fresh `const` per iteration */
 export interface ForOfStatement<P extends Phase = Phase> extends ValueBinding, Yieldable {
@@ -396,7 +387,7 @@ export interface ForOfStatement<P extends Phase = Phase> extends ValueBinding, Y
 interface ForOfSpec {
   readonly nameHint: string
   readonly iterable: Expr<any>
-  readonly body: (item: Ref<any, false>) => Generator<Statement, void, unknown>
+  readonly body: (item: Binding<any, false>) => Generator<Statement, void, unknown>
 }
 
 export class ForOfBuilder<Yields = never> {
@@ -429,13 +420,13 @@ export const forOf = <
   const Name extends string,
   const It,
   const B extends (
-    item: Ref<ElementOf<Value<It>>, false> & { readonly type: ElementMetadata<Extract<Lift<It>, Expr<any>>["type"]> },
+    item: Binding<ElementOf<Value<It>>, false, false, [], ElementMetadata<Lift<It>["type"]>>,
   ) => Generator<Statement, void, unknown>,
 >(
   nameHint: Name,
   iterable: It,
   body: B,
   ..._check: CheckIterable<It>
-): ForOfBuilder<PhantomReturns<B>> => new ForOfBuilder({ nameHint, iterable: lift(iterable as never), body: body as unknown as ForOfSpec["body"] })
+): ForOfBuilder<PhantomReturns<B>> => new ForOfBuilder({ nameHint, iterable: liftNode(iterable), body: body as unknown as ForOfSpec["body"] })
 
 export { break_ as break, continue_ as continue, do_ as do, if_ as if, return_ as return, throw_ as throw, while_ as while }

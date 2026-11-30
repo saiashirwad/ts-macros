@@ -22,7 +22,7 @@ const programs = {
   compounds: $.build(function*() {
     const point = yield* $.const("point", $.object({ x: $.lift(1), y: $.lift(2) }))
     typeOf(point).is<{ x: number; y: number }>()
-    const x = yield* $.const("x", $.prop(point, "x"))
+    const x = yield* $.const("x", point.x)
     typeOf(x).is<number>()
     const list = yield* $.const("list", $.array($.lift(1), $.lift(2)))
     typeOf(list).is<number[]>()
@@ -123,11 +123,11 @@ const programs = {
     })
     typeOf(declared).is<(text: string, times?: number | undefined, ...tags: string[]) => string>()
 
-    const doubled = yield* $.const("doubled", $.call(double, $.lift(21)))
+    const doubled = yield* $.const("doubled", double($.lift(21)))
     typeOf(doubled).is<number>()
-    const grade = yield* $.const("grade", $.call(classify, doubled))
+    const grade = yield* $.const("grade", classify(doubled))
     typeOf(grade).is<"A" | 0>()
-    const shout = yield* $.const("shout", $.call(declared, $.lift("hey")))
+    const shout = yield* $.const("shout", declared($.lift("hey")))
     typeOf(shout).is<string>()
     const arrowFn = yield* $.const(
       "arrow",
@@ -138,7 +138,7 @@ const programs = {
           typeOf(savedMaybe).is<string | undefined>()
           const savedValues = yield* $.const("savedValues", values)
           typeOf(savedValues).is<number[]>()
-          return $.prop(values, "length") as $.Expr<number>
+          return values.length
         },
       }),
     )
@@ -152,7 +152,7 @@ const programs = {
     const words = yield* $.const("words", $.array($.lift("a"), $.lift("bb")))
     yield* $.forOf("word", words, function*(word) {
       typeOf(word).is<string>().isReadonly()
-      yield* $.assign(total, $.add(total, $.prop(word, "length") as $.Expr<number>))
+      yield* $.assign(total, $.add(total, word.length))
     })
     yield* $.forOf("letter", $.lift("abc"), function*(letter) {
       typeOf(letter).is<string>()
@@ -175,8 +175,8 @@ const programs = {
         explicit: $.Optional($.Union($.String, $.Undefined)),
       }),
     )
-    yield* $.assign($.prop(record, "name"), $.lift("ok"))
-    yield* $.assign($.prop(record, "explicit"), $.external<undefined>("undefinedValue"))
+    yield* $.assign(record.name, $.lift("ok"))
+    yield* $.assign(record.explicit, $.external<undefined>("undefinedValue"))
     const values = yield* $.let("values", $.array($.lift(0)), $.Array($.Number))
     yield* $.assign($.index(values, $.lift(0)), $.lift(1))
     const tuple = $.external<[number, string]>("tuple")
@@ -198,11 +198,11 @@ const programs = {
     typeOf(person).is<{ name: string; age: number; tags: string[] }>()
     const older = yield* $.const("older", $.gt($.add(count, 1), 40))
     typeOf(older).is<boolean>()
-    yield* $.forOf("tag", $.prop(person, "tags") as $.Expr<string[]>, function*(tag) {
+    yield* $.forOf("tag", person.tags, function*(tag) {
       typeOf(tag).is<string>()
       yield* $.assign(count, $.add(count, 1))
     })
-    const greeting = yield* $.const("greeting", $.call($.prop(name, "toUpperCase") as $.Expr<() => string>))
+    const greeting = yield* $.const("greeting", name.toUpperCase())
     typeOf(greeting).is<string>()
     return { older, greeting }
   }),
@@ -211,17 +211,17 @@ const programs = {
     const fs = $.external<{ readFileSync: (path: string, encoding: string) => string }>("fs", { from: "node:fs" })
     const raw = yield* $.const(
       "raw",
-      $.call($.prop(fs, "readFileSync") as $.Expr<(path: string, encoding: string) => string>, "a.txt", "utf8"),
+      fs.readFileSync("a.txt", "utf8"),
     )
     typeOf(raw).is<string>()
     const parse = $.external<(text: string) => { id: number }>("parse")
-    const record = yield* $.const("record", $.call(parse, raw))
+    const record = yield* $.const("record", parse(raw))
     typeOf(record).is<{ id: number }>()
-    const id = yield* $.const("id", $.prop(record, "id"))
+    const id = yield* $.const("id", record.id)
     typeOf(id).is<number>()
     const shown = yield* $.const(
       "shown",
-      $.call($.prop($.external<JSON>("JSON"), "stringify") as $.Expr<(value: unknown) => string>, record),
+      $.external<JSON>("JSON").stringify(record),
     )
     typeOf(shown).is<string>()
     return { id, shown }
@@ -271,7 +271,7 @@ const programs = {
     })
     const numberIdentity = $.instantiate(identity, $.Number)
     typeOf(numberIdentity).is<(value: number) => number>()
-    const same = yield* $.const("same", $.call(numberIdentity, $.lift(7)))
+    const same = yield* $.const("same", numberIdentity($.lift(7)))
     typeOf(same).is<number>()
 
     const Pair = yield* $.type("Pair", { params: [T], body: ({ T }) => $.Object({ first: T, second: T }) })
@@ -294,7 +294,7 @@ const programs = {
     typeOf(pair).is<{ first: number; second: number }>()
     const unwrapped = yield* $.const(
       "unwrapped",
-      $.prop(pair, "first"),
+      pair.first,
       $.Apply(Unwrap, [$.Promise($.Number)]),
     )
     typeOf(unwrapped).is<number>()

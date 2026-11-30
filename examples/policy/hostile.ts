@@ -30,7 +30,7 @@ const hash = (policy: Policy): string => createHash("sha256").update(Policy.seri
 const build = () =>
   Policy.gen(function*() {
     const placement = yield* warehouse.placement()
-    yield* warehouse.when(Expr.eq(Expr.prop(placement, "job"), "forklift"), function*() {
+    yield* warehouse.when(Expr.eq(placement.job, "forklift"), function*() {
       yield* warehouse.require("safety-training")
     })
   })

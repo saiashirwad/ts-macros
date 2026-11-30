@@ -1,5 +1,5 @@
-import { lift } from "./expr.ts"
 import { makeNode, makeStatement } from "./node.ts"
+import { liftNode } from "./proxy.ts"
 import type { NonLoopStatement, Statement } from "./statement.ts"
 
 export interface Block<S = Statement> {
@@ -38,6 +38,6 @@ const isGenerator = (value: unknown): value is Generator<Statement, unknown, unk
 export const materializeBody = (body: () => unknown): Block => {
   const value = body()
   const { statements, result } = isGenerator(value) ? drainIterator(value) : { statements: [], result: value }
-  if (result !== undefined) statements.push(makeStatement({ kind: "return", value: lift(result as never) }))
+  if (result !== undefined) statements.push(makeStatement({ kind: "return", value: liftNode(result) }))
   return block(statements)
 }

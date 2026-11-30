@@ -22,7 +22,7 @@ const bigintLogicalUnsound = () =>
       params: [$.param("x", $.BigInt)],
       body: function*({ x }) {
         // @ts-expect-error 0n has no string methods
-        return $.call($.prop($.and(x, "yes"), "toUpperCase"))
+        return $.and(x, "yes").toUpperCase()
       },
     })
   })

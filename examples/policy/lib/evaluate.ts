@@ -1,5 +1,4 @@
-import type * as $ from "ts-macros"
-import type { AnyExpr, ExternalExpr, IfClause, Statement } from "ts-macros/ir"
+import type { AnyExpr, Expr, ExternalExpr, IfClause, Statement } from "ts-macros/ir"
 import type { Evidence, Json, Policy, Requirement, World } from "./policy.ts"
 
 // SAFETY: operands are plain JSON values; JS operator semantics apply, as in stage 2.
@@ -33,7 +32,7 @@ export const evaluate = (
   }
   const scope = new Map<string, Json>()
 
-  const expr = (input: $.Expr<any>): Json => {
+  const expr = (input: Expr<any>): Json => {
     // SAFETY: restrict() rejected every kind outside the policy subset.
     const node = input as AnyExpr
     switch (node.kind) {

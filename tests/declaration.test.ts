@@ -3,6 +3,7 @@ import { test } from "node:test"
 
 import * as $ from "ts-macros"
 import { emitTs } from "ts-macros/emit"
+import { nodeOf } from "ts-macros/ir"
 import type { FunctionImpl } from "../src/declaration.ts"
 import type { Declared, Variable } from "../src/types/core.ts"
 import { expectTypeOf } from "./typing.ts"
@@ -32,10 +33,10 @@ test("binding declarations and references agree on annotations, widening, and fr
     assert.deepEqual(yielded.value, builder.declaration)
     const returned = iterator.next()
     assert.ok(returned.done)
-    assert.deepEqual(returned.value.type, type)
-    assert.equal(returned.value.id, builder.declaration.id)
-    assert.equal(returned.value.mutable, mutable)
-    assert.equal(returned.value.fresh, fresh)
+    assert.deepEqual(nodeOf(returned.value).type, type)
+    assert.equal(nodeOf(returned.value).id, builder.declaration.id)
+    assert.equal(nodeOf(returned.value).mutable, mutable)
+    assert.equal(nodeOf(returned.value).fresh, fresh)
   }
 
   const program = $.build(function*() {
@@ -138,8 +139,8 @@ test("expression bodies preserve function laziness, arrow eagerness, and empty r
     const value = yield* $.fn("value", { body: () => $.undefined })
     expectTypeOf<$.Denotes<typeof empty>>().toEqualTypeOf<() => void>()
     expectTypeOf<$.Denotes<typeof value>>().toEqualTypeOf<() => undefined>()
-    expectTypeOf<typeof one.type.return>().toEqualTypeOf<typeof $.Number>()
-    expectTypeOf<typeof arrow.type.return>().toEqualTypeOf<typeof $.Number>()
+    expectTypeOf(nodeOf(one).type.return).toEqualTypeOf<typeof $.Number>()
+    expectTypeOf(nodeOf(arrow).type.return).toEqualTypeOf<typeof $.Number>()
     return one
   })
   assert.equal(calls, 2)

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import * as $ from "ts-macros"
+import { nodeOf } from "ts-macros/ir"
 import type { BuiltFunction, Param } from "ts-macros/ir"
 import type { FunctionDeclaration } from "../src/declaration.ts"
 import { type FnRef } from "../src/expr.ts"
@@ -48,12 +49,12 @@ test("multiple forward references materialize a function body once per build", (
     $.build(function*() {
       yield* fn("first", {
         body: function*() {
-          return $.add($.call(last), $.call(last))
+          return $.add(last(), last())
         },
       })
       yield* fn("second", {
         body: function*() {
-          return $.call(last)
+          return last()
         },
       })
       const last = yield* builder
@@ -82,8 +83,8 @@ test("arrows stay eager: the body is materialized at construction", () => {
       return x
     },
   })
-  assert.equal((arrow as { readonly impl?: unknown }).impl, undefined)
-  assert.equal((arrow.body as { readonly kind: string }).kind, "block")
+  assert.equal((nodeOf(arrow) as { readonly impl?: unknown }).impl, undefined)
+  assert.equal((nodeOf(arrow).body as { readonly kind: string }).kind, "block")
 })
 
 test("self-recursion: fibonacci calls itself through the captured ref", () => {
@@ -95,7 +96,7 @@ test("self-recursion: fibonacci calls itself through the captured ref", () => {
         yield* $.if($.lt(n, $.lift(2)), function*() {
           yield* $.return(n)
         })
-        return $.add($.call(fib, $.sub(n, $.lift(1))), $.call(fib, $.sub(n, $.lift(2))))
+        return $.add(fib($.sub(n, $.lift(1))), fib($.sub(n, $.lift(2))))
       },
     })
     return fib
@@ -126,7 +127,7 @@ test("mutual recursion: even and odd resolve forward edges through captured refs
         yield* $.if($.eq(n, $.lift(0)), function*() {
           yield* $.return($.lift(true))
         })
-        return $.call(odd, $.sub(n, $.lift(1)))
+        return odd($.sub(n, $.lift(1)))
       },
     })
 
@@ -137,7 +138,7 @@ test("mutual recursion: even and odd resolve forward edges through captured refs
         yield* $.if($.eq(n, $.lift(0)), function*() {
           yield* $.return($.lift(false))
         })
-        return $.call(even, $.sub(n, $.lift(1)))
+        return even($.sub(n, $.lift(1)))
       },
     })
 

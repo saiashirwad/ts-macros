@@ -16,6 +16,7 @@ test("parameter hints are unique within a signature", () => {
       return yield* $.fn("actual", {
         params: [$.param("x", $.Number), $.param("x", $.String)],
         body: function*({ x }) {
+          // @ts-expect-error a write cannot satisfy both parameter types
           yield* $.assign(x, 1)
           return x
         },

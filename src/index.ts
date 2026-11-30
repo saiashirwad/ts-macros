@@ -6,13 +6,10 @@ export {
   and,
   array,
   arrow,
-  call,
   checkedProp,
   cond,
-  type Denotes,
   div,
   eq,
-  type Expr,
   external,
   gt,
   gte,
@@ -32,7 +29,6 @@ export {
   or,
   param,
   prop,
-  type Ref,
   rest,
   sub,
   template,
@@ -41,6 +37,7 @@ export {
 } from "./expr.ts"
 export { type Guard, hasOwn, in, instanceOf, isArray, isEq, isTypeof, notNullish, predicate } from "./guard.ts"
 export { build, type Program } from "./program.ts"
+export type { Denotes, Expr, Ref } from "./proxy.ts"
 export { assign, break, continue, do, forOf, guard, if, type NonLoopStatement, return, throw, while, type WriteType } from "./statement.ts"
 export type { Type, TypeDenotes } from "./types/core.ts"
 export {

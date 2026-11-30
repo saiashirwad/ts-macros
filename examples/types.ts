@@ -36,12 +36,12 @@ export const program = $.build(function*() {
   const address = yield* $.fn("address", {
     params: [$.param("config", Named)],
     returns: $.String,
-    body: ({ config }) => $.template`${$.prop(config, "name")}@${$.prop(config, "host")}:${$.prop(config, "port")}`,
+    body: ({ config }) => $.template`${config.name}@${config.host}:${config.port}`,
   })
 
   const log = yield* $.fn("log", {
     params: [$.param("event", Hook), $.rest("parts", $.Array($.String))],
-    body: ({ event, parts }) => $.template`${event} (${$.prop(parts, "length")} parts)`,
+    body: ({ event, parts }) => $.template`${event} (${parts.length} parts)`,
   })
 
   const server = yield* $.const("server", {
@@ -49,15 +49,15 @@ export const program = $.build(function*() {
     host: "localhost",
     port: 8080,
   }, Named)
-  const port = yield* $.const("port", $.prop(server, "port"), Port)
-  const where = yield* $.const("where", $.call(address, server))
+  const port = yield* $.const("port", server.port, Port)
+  const where = yield* $.const("where", address(server))
   const logger = yield* $.const("logger", log, Logger)
-  const started = yield* $.const("started", $.call(logger, "on-start", where))
+  const started = yield* $.const("started", logger("on-start", where))
   const boxed = yield* $.const("boxed", {
-    host: { value: $.prop(server, "host") },
+    host: { value: server.host },
     port: { value: port },
   }, BoxedConfig)
-  const resolved = yield* $.const("resolved", $.prop($.prop(boxed, "port"), "value"), Resolved)
+  const resolved = yield* $.const("resolved", boxed.port.value, Resolved)
 
   return { started, boxed, resolved }
 })

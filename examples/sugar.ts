@@ -9,7 +9,7 @@ interface Source {
 
 export const program = $.build(function*() {
   const source = $.external<Source>("source")
-  const raw = $.call($.prop(source, "read"))
+  const raw = source.read()
   const decorated = yield* $.const("decorated", $.add(raw, "!"))
 
   const classify = yield* $.fn("classify", {
@@ -24,8 +24,8 @@ export const program = $.build(function*() {
     },
   })
 
-  const scale = $.prop(source, "scale")
-  const label = yield* $.const("label", $.call(classify, $.call(scale, 4)))
+  const scale = source.scale
+  const label = yield* $.const("label", classify(scale(4)))
   const values = yield* $.const("values", [1, 2, 3])
   const total = yield* $.let("total", 0)
 

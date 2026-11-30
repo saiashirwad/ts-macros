@@ -3,6 +3,7 @@ import { test } from "node:test"
 
 import * as $ from "ts-macros"
 import { emitTs } from "ts-macros/emit"
+import { nodeOf, type Ref } from "ts-macros/ir"
 import type { BuiltFunction, ForOfStatement, IfStatement, ReturnStatement, ThrowStatement, WhileStatement } from "ts-macros/ir"
 import { ref } from "../src/expr.ts"
 import { freshBindingId } from "../src/node.ts"
@@ -184,9 +185,9 @@ test("let widening recurses into object fields", () => {
   $.build(function*() {
     const obj = yield* $.let("obj", $.object({ count: $.lift(0) }))
     expectTypeOf<$.Denotes<typeof obj>>().toEqualTypeOf<{ count: number }>()
-    $.assign($.prop(obj, "count"), $.lift(1))
+    $.assign(obj.count, $.lift(1))
     // @ts-expect-error - the count field denotes number
-    $.assign($.prop(obj, "count"), $.lift("no"))
+    $.assign(obj.count, $.lift("no"))
     return obj
   })
 })
@@ -224,8 +225,8 @@ test("for-of rejects non-iterables", () => {
 test("cond denotes the union of its branches", () => {
   const cond = $.cond($.lift(true), $.lift(1), $.lift("s"))
   expectTypeOf<$.Denotes<typeof cond>>().toEqualTypeOf<1 | "s">()
-  assert.equal(cond.kind, "cond")
-  assert.equal((cond.else as { readonly kind: string }).kind, "literal")
+  assert.equal(nodeOf(cond).kind, "cond")
+  assert.equal((nodeOf(cond).else as { readonly kind: string }).kind, "literal")
 })
 
 test("function impls drain into a body block with a trailing return", () => {
@@ -247,7 +248,7 @@ test("function impls drain into a body block with a trailing return", () => {
     ["let-declaration", "return"],
   )
   const returnStatement = declaration.body.statements[1] as ReturnStatement
-  const returned = returnStatement.value as $.Ref
+  const returned = returnStatement.value as Ref
   assert.equal(returned.kind, "ref")
   assert.equal(returned.nameHint, "doubled")
 })
@@ -349,15 +350,14 @@ test("runtime validation resets loop context at arrow boundaries", () => {
     () =>
       $.build(function*() {
         yield* $.while($.lift(true), function*() {
-          yield* $.do($.call(
-            $.external<(callback: () => number) => void>("use"),
-            $.arrow({
+          yield* $.do(
+            $.external<(callback: () => number) => void>("use")($.arrow({
               body: function*() {
                 yield $.continue() as unknown as ThrowStatement
                 return $.lift(0)
               },
-            }),
-          ))
+            })),
+          )
         })
         return $.lift(0)
       }),
@@ -411,11 +411,11 @@ test("shadowed bindings keep distinct identities and emitted names", () => {
     const read = yield* fn("read", {
       body: function*() {
         const outer = yield* $.let("value", $.lift(1))
-        outerTarget = outer.id!
+        outerTarget = nodeOf(outer).id!
         yield* $.if($.lift(true), function*() {
           const inner = yield* $.let("value", $.lift(2))
-          innerTarget = inner.id!
-          yield* $.do($.call($.external<(value: number) => void>("use"), outer))
+          innerTarget = nodeOf(inner).id!
+          yield* $.do($.external<(value: number) => void>("use")(outer))
         })
         return outer
       },
@@ -482,7 +482,7 @@ test("const widens object fields but the binding is not assignable", () => {
   $.build(function*() {
     const obj = yield* $.const("obj", $.object({ count: $.lift(0) }))
     expectTypeOf<$.Denotes<typeof obj>>().toEqualTypeOf<{ count: number }>()
-    $.assign($.prop(obj, "count"), $.lift(1))
+    $.assign(obj.count, $.lift(1))
     // @ts-expect-error - cannot reassign a const binding
     $.assign(obj, $.object({ count: $.lift(1) }))
     return obj
@@ -739,14 +739,14 @@ test("assignment uses declared write types and rejects readonly targets", () => 
         required: $.String,
       }),
     )
-    $.assign($.prop(obj, "count"), $.lift(1))
-    $.assign($.prop(obj, "required"), $.lift("ok"))
-    $.assign($.prop(obj, "name"), $.lift("ok"))
+    $.assign(obj.count, $.lift(1))
+    $.assign(obj.required, $.lift("ok"))
+    $.assign(obj.name, $.lift("ok"))
     // @ts-expect-error - exact optional property writes do not accept implicit undefined
-    $.assign($.prop(obj, "name"), $.external<undefined>("undefinedValue"))
-    $.assign($.prop(obj, "explicit"), $.external<undefined>("undefinedValue"))
+    $.assign(obj.name, $.external<undefined>("undefinedValue"))
+    $.assign(obj.explicit, $.external<undefined>("undefinedValue"))
     // @ts-expect-error - id is readonly
-    $.assign($.prop(obj, "id"), $.lift(2))
+    $.assign(obj.id, $.lift(2))
 
     const mutableArray = yield* $.let("mutableArray", $.Array($.Number))
     $.assign($.index(mutableArray, $.lift(0)), $.lift(1))

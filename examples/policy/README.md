@@ -36,9 +36,9 @@ const depot = defineDomain({
 
 const policy = Policy.gen(function*() {
   const placement = yield* depot.placement()
-  const job = Expr.prop(placement, "job")
-  const worker = Expr.prop(placement, "workerId")
-  const startsAt = Expr.prop(placement, "startsAt")
+  const job = placement.job
+  const worker = placement.workerId
+  const startsAt = placement.startsAt
 
   yield* depot.perState({ IL: "il-w4" })
 

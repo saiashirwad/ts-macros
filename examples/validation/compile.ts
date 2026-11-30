@@ -27,7 +27,7 @@ function* lower(
   const output = yield* $.let("value", $.undefined, $.Unknown)
 
   function* fail(expected: string) {
-    yield* $.do($.call($.prop(issues, "push"), $.object({ path: $.array(...path), expected })))
+    yield* $.do(issues.push($.object({ path: $.array(...path), expected })))
   }
 
   function* scalar(valid: $.Expr<boolean>, expected: string, value: $.Expr<unknown> = input) {
@@ -49,7 +49,7 @@ function* lower(
   switch (node.kind) {
     case "string": {
       const expected = `string with at least ${node.minLength} characters`
-      yield* guardedScalar($.isTypeof(input, "string"), (text) => $.gte($.prop(text, "length"), node.minLength), expected, "text")
+      yield* guardedScalar($.isTypeof(input, "string"), (text) => $.gte(text.length, node.minLength), expected, "text")
       break
     }
     case "number": {
@@ -57,9 +57,9 @@ function* lower(
       yield* guardedScalar(
         $.isTypeof(input, "number"),
         (numeric) => {
-          let valid: $.Expr<boolean> = $.call($.prop(number, "isFinite"), numeric)
+          let valid: $.Expr<boolean> = number.isFinite(numeric)
           if (node.min !== undefined) valid = $.and(valid, $.gte(numeric, node.min))
-          if (node.integer) valid = $.and(valid, $.call($.prop(number, "isInteger"), numeric))
+          if (node.integer) valid = $.and(valid, number.isInteger(numeric))
           return valid
         },
         expected,
@@ -87,10 +87,10 @@ function* lower(
       yield* $.if($.isArray(input), function*(items) {
         const values = yield* $.const("values", $.array(), $.Array($.Unknown))
         const index = yield* $.let("index", 0)
-        yield* $.while($.lt(index, $.prop(items, "length")), function*() {
+        yield* $.while($.lt(index, items.length), function*() {
           const item = yield* $.const("item", $.index(items, index), $.Unknown)
           const value = yield* lower(node.item, item, [...path, index], issues)
-          yield* $.do($.call($.prop(values, "push"), value))
+          yield* $.do(values.push(value))
           yield* $.assign(index, $.add(index, 1))
         })
         yield* $.assign(output, values)
@@ -101,13 +101,13 @@ function* lower(
     case "object": {
       const ok = yield* $.let("ok", false)
       yield* $.if($.isTypeof(input, "object").and($.notNullish), function*(record) {
-        yield* $.if($.not($.call($.prop(array, "isArray"), record)), function*() {
+        yield* $.if($.not(array.isArray(record)), function*() {
           const object = yield* $.const("object", $.object({}))
           for (const [key, child] of objectFields(node.fields)) {
             function* field() {
-              const inputField = yield* $.const("field", $.call($.prop(helpers, "ownRead"), record, key), $.Unknown)
+              const inputField = yield* $.const("field", helpers.ownRead(record, key), $.Unknown)
               const value = yield* lower(child, inputField, [...path, key], issues)
-              yield* $.do($.call($.prop(helpers, "defineOwn"), object, key, value))
+              yield* $.do(helpers.defineOwn(object, key, value))
             }
             if (child.kind === "optional") {
               yield* $.if($.hasOwn(record, key), field)
@@ -140,7 +140,7 @@ export function compile(schema: Schema): Compiled<unknown> {
       body: function*({ input }) {
         const issues = yield* $.const("issues", $.array(), $.Array(issueType))
         const data = yield* lower(schema, input, [], issues)
-        return $.cond($.eq($.prop(issues, "length"), 0), $.object({ success: true, data }), $.object({ success: false, issues }))
+        return $.cond($.eq(issues.length, 0), $.object({ success: true, data }), $.object({ success: false, issues }))
       },
     })
     return null

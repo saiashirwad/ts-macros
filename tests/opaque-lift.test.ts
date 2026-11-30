@@ -4,6 +4,7 @@ import { test } from "node:test"
 
 import * as $ from "ts-macros"
 import { emitTs } from "ts-macros/emit"
+import { nodeOf } from "ts-macros/ir"
 import type { CheckLiftable, Lift } from "../src/expr.ts"
 import { assertType } from "./typing.ts"
 import type { Equal } from "./typing.ts"
@@ -23,15 +24,15 @@ test("structural lifting rejects erased object types at every depth", () => {
 test("explicit empty object nodes lift and emit normally", () => {
   const empty = $.object({})
   assert.equal($.lift(empty), empty)
-  assert.equal($.lift({ nested: empty }).kind, "object")
-  assert.equal($.array(empty).kind, "array")
+  assert.equal(nodeOf($.lift({ nested: empty })).kind, "object")
+  assert.equal(nodeOf($.array(empty)).kind, "array")
   const program = $.build(function*() {
     return yield* $.const("actual", empty)
   })
   assert.equal(emitTs(program), "const actual = {};")
   const external = $.external<object>("external")
   assert.equal($.lift(external), external)
-  assert.equal($.call($.external<(value: {}) => void>("consume"), { value: 1 }).kind, "call")
+  assert.equal(nodeOf($.external<(value: {}) => void>("consume")({ value: 1 })).kind, "call")
 })
 
 interface ErasedInputs {
@@ -56,7 +57,7 @@ const rejectErasedValues = ({ empty, object, boxed }: ErasedInputs) => {
   // @ts-expect-error nested arrays must not hide erased types
   $.lift({ nested: [object] })
   // @ts-expect-error an erased argument cannot be passed to a broad FFI parameter
-  $.call($.external<(value: typeof object) => void>("consume"), object)
+  $.external<(value: typeof object) => void>("consume")(object)
   // @ts-expect-error statement values use the same lift check
   $.return(empty)
   $.build(function*() {
