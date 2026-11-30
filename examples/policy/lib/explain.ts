@@ -1,4 +1,5 @@
-import type * as $ from "../../../src/index.ts"
+import type * as $ from "ts-macros"
+import type { Statement } from "ts-macros/ir"
 import { asExpr, definitions, fieldsOf, hostCall, literalOf } from "./ast.ts"
 import type { Policy } from "./policy.ts"
 
@@ -59,7 +60,7 @@ export const explain = (policy: Policy): string[] => {
     }
   }
 
-  const run = (statements: ReadonlyArray<$.Statement<"built">>, indent: string): void => {
+  const run = (statements: ReadonlyArray<Statement<"built">>, indent: string): void => {
     for (const statement of statements) {
       if (statement.kind === "expr-statement") {
         const call = hostCall(statement.expr)!

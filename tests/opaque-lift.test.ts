@@ -2,21 +2,22 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
+import type { CheckLiftable, Lift } from "../src/expr.ts"
 import { assertType } from "./typing.ts"
 import type { Equal } from "./typing.ts"
 
-test("erased object types have clear recursive lift diagnostics", () => {
-  assertType<Equal<$.CheckLift<{}>, ["cannot lift a value typed", {}]>>()
-  assertType<Equal<$.CheckLift<object>, ["cannot lift a value typed", object]>>()
-  assertType<Equal<$.CheckLift<Object>, ["cannot lift a value typed", Object]>>()
-  assertType<Equal<$.CheckLift<{ values: readonly { child: object }[] }>, ["cannot lift a value typed", object]>>()
-  assertType<Equal<$.CheckLift<{ child?: {} }>, ["cannot lift a value typed", {}]>>()
-  assertType<Equal<$.CheckLift<string | Object>, ["cannot lift a value typed", Object]>>()
+test("structural lifting rejects erased object types at every depth", () => {
+  assertType<Equal<CheckLiftable<{}>, ["cannot lift", {}]>>()
+  assertType<Equal<CheckLiftable<object>, ["cannot lift", object]>>()
+  assertType<Equal<CheckLiftable<Object>, ["cannot lift", Object]>>()
+  assertType<Equal<CheckLiftable<{ values: readonly { child: object }[] }>, ["cannot lift", { values: readonly { child: object }[] }]>>()
+  assertType<Equal<CheckLiftable<{ child?: {} }>, ["cannot lift", { child?: {} }]>>()
+  assertType<Equal<CheckLiftable<string | Object>, ["cannot lift", string | Object]>>()
   type Tree = { children: Tree[]; value: {} }
-  assertType<Equal<$.CheckLift<Tree>, ["cannot lift a value typed", {}]>>()
-  assertType<Equal<$.Lift<{} | object | Object>, never>>()
+  assertType<Equal<CheckLiftable<Tree>, ["cannot lift", Tree]>>()
+  assertType<Equal<Lift<{} | object | Object>, never>>()
 })
 
 test("explicit empty object nodes lift and emit normally", () => {
@@ -27,10 +28,10 @@ test("explicit empty object nodes lift and emit normally", () => {
   const program = $.build(function*() {
     return yield* $.const("actual", empty)
   })
-  assert.equal(emitProgram(program), "const actual = {};")
-  const external = $.hostValue<object>("external")
+  assert.equal(emitTs(program), "const actual = {};")
+  const external = $.external<object>("external")
   assert.equal($.lift(external), external)
-  assert.equal($.call($.hostValue<(value: {}) => void>("consume"), { value: 1 }).kind, "call")
+  assert.equal($.call($.external<(value: {}) => void>("consume"), { value: 1 }).kind, "call")
 })
 
 interface ErasedInputs {
@@ -55,7 +56,7 @@ const rejectErasedValues = ({ empty, object, boxed }: ErasedInputs) => {
   // @ts-expect-error nested arrays must not hide erased types
   $.lift({ nested: [object] })
   // @ts-expect-error an erased argument cannot be passed to a broad FFI parameter
-  $.call($.hostValue<(value: typeof object) => void>("consume"), object)
+  $.call($.external<(value: typeof object) => void>("consume"), object)
   // @ts-expect-error statement values use the same lift check
   $.return(empty)
   $.build(function*() {

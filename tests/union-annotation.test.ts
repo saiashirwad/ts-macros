@@ -1,4 +1,4 @@
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
 
 const repro = () => {
   const returns = Math.random() < 2 ? $.String : $.Number
@@ -23,7 +23,7 @@ const repro = () => {
     returns,
     body: function*() {
       yield* $.return(1)
-      return $.hostValue<never>("unreachable")
+      return $.external<never>("unreachable")
     },
   })
   // @ts-expect-error early returns must also satisfy every possible annotation

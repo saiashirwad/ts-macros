@@ -1,4 +1,4 @@
-import * as $ from "../../src/index.ts"
+import * as $ from "ts-macros"
 
 export type Scalar = string | number | boolean
 

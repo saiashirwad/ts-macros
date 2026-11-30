@@ -1,25 +1,27 @@
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
+import type { Param } from "ts-macros/ir"
+import type { CheckParams } from "../src/expr.ts"
 import { assertType } from "./typing.ts"
 import type { Equal } from "./typing.ts"
 
 test("parameter names reject unions and widened strings before uniqueness checks", () => {
   assertType<
     Equal<
-      $.CheckParams<[$.Param<"a", number>, $.Param<"a" | "b", string>]>,
+      CheckParams<[Param<"a", number>, Param<"a" | "b", string>]>,
       ["parameter name must be a single string literal", "a" | "b"]
     >
   >()
   assertType<
     Equal<
-      $.CheckParams<[$.Param<string, number>, $.Param<string, number>]>,
+      CheckParams<[Param<string, number>, Param<string, number>]>,
       ["parameter name must be a single string literal", string]
     >
   >()
   assertType<
     Equal<
-      $.CheckParams<[$.Param<"a" | "b", string>, $.Param<"a", number>]>,
+      CheckParams<[Param<"a" | "b", string>, Param<"a", number>]>,
       ["parameter name must be a single string literal", "a" | "b"]
     >
   >()

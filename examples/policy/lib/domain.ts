@@ -1,4 +1,5 @@
-import * as $ from "../../../src/index.ts"
+import * as $ from "ts-macros"
+import type { ExprStatement, ReturnStatement } from "ts-macros/ir"
 import { fieldsOf, hostCall, literalOf, nodesOf } from "./ast.ts"
 import { Expr, Policy } from "./policy.ts"
 
@@ -32,8 +33,8 @@ export interface Credential<C extends DomainConfig> {
   readonly requirement: Of<C, "requirements">
 }
 
-type Step = Exclude<$.NonLoopStatement, $.ReturnStatement>
-type Const<A> = $.BindingBuilder<A, "const", false>
+type Step = Exclude<$.NonLoopStatement, ReturnStatement>
+type Const<A> = ReturnType<typeof $.const<$.Expr<A>>>
 
 /** the builders and rule macros of one company's vocabulary */
 export interface Domain<C extends DomainConfig> {
@@ -43,13 +44,11 @@ export interface Domain<C extends DomainConfig> {
     find(query: { worker: $.In<string>; kind: Of<C, "evidence"> }): Const<DomainEvidence<C> | null>
     validAt(evidence: $.Expr<DomainEvidence<C> | null>, at: $.In<string>): Const<boolean>
   }
-  require(requirement: Of<C, "requirements">): $.ExprStatement
+  require(requirement: Of<C, "requirements">): ExprStatement
   today(): Const<number>
   worker(): Const<DomainWorker<C>>
-  assign(task: Of<C, "tasks">): $.ExprStatement
+  assign(task: Of<C, "tasks">): ExprStatement
   when: typeof $.if
-  elseWhen: typeof $.elseIf
-  otherwise: typeof $.else
   requireFor(jobs: readonly Of<C, "jobs">[], requirement: Of<C, "requirements">): Generator<Step, void, unknown>
   requireUnlessEvidence(credential: Credential<C>): Generator<Step, void, unknown>
   perState(table: { readonly [S in Of<C, "states">]?: Of<C, "requirements"> }): Generator<Step, void, unknown>
@@ -57,13 +56,13 @@ export interface Domain<C extends DomainConfig> {
 }
 
 const host = {
-  placement: $.hostValue<() => { workerId: string; job: string; state: string; startsAt: string }>("placement"),
-  findEvidence: $.hostValue<(query: { worker: string; kind: string }) => { worker: string; kind: string; expiresAt: string } | null>("findEvidence"),
-  validAt: $.hostValue<(evidence: { worker: string; kind: string; expiresAt: string } | null, at: string) => boolean>("validAt"),
-  require: $.hostValue<(requirement: string) => void>("require"),
-  today: $.hostValue<() => number>("today"),
-  worker: $.hostValue<() => { id: string }>("worker"),
-  assign: $.hostValue<(task: string) => void>("assign"),
+  placement: $.external<() => { workerId: string; job: string; state: string; startsAt: string }>("placement"),
+  findEvidence: $.external<(query: { worker: string; kind: string }) => { worker: string; kind: string; expiresAt: string } | null>("findEvidence"),
+  validAt: $.external<(evidence: { worker: string; kind: string; expiresAt: string } | null, at: string) => boolean>("validAt"),
+  require: $.external<(requirement: string) => void>("require"),
+  today: $.external<() => number>("today"),
+  worker: $.external<() => { id: string }>("worker"),
+  assign: $.external<(task: string) => void>("assign"),
 }
 
 type Held = { worker: string; kind: string; expiresAt: string } | null
@@ -131,8 +130,6 @@ const build = <C extends DomainConfig>(config: C) => {
     worker: () => $.const("worker", $.call(host.worker)),
     assign: (task: string) => $.do($.call(host.assign, task)),
     when: $.if,
-    elseWhen: $.elseIf,
-    otherwise: $.else,
     requireFor,
     requireUnlessEvidence,
     perState,

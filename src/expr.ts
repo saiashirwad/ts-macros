@@ -1,5 +1,5 @@
 import { type Block, materializeBody } from "./block.ts"
-import type { FnResult, FnSpec, ImplReturn } from "./declaration.ts"
+import { type AnyFnSpec, type CheckedFnSpec, type FnResult, functionSpec, type GenericFnSpec, type ImplReturn } from "./declaration.ts"
 import { type BindingId, type Checked, type FailedCheck, freshBindingId, isNode, isType, makeNode, type Node, type ValueBinding } from "./node.ts"
 import type { NonLoopStatement, Phase, Statement } from "./statement.ts"
 import { sameType } from "./types/algebra.ts"
@@ -17,15 +17,22 @@ import {
 
 declare const ExprTypeId: unique symbol
 
-/** an expression node; `A` is the TypeScript type of the value it denotes, `type` is that type as data when known */
-export interface Expr<A = unknown> extends Node {
+type Metadata = Type.Type<any> | undefined
+
+/** An expression denoting `A`. Helpers that need its type as data accept `Expr<A, Type<A>>`. */
+export interface Expr<A = unknown, T extends Metadata = Metadata> extends Node {
   readonly [ExprTypeId]?: A
-  readonly type?: Type.Type<any> | undefined
+  readonly type: T
 }
+
+export type TypedExpr<A> = Expr<A, Type.Type<any>>
 
 export type Denotes<E extends Expr<any>> = E extends Expr<infer A> ? A : never
 
-type LiftValue = string | number | boolean
+type LiftValue = string | number | boolean | null
+
+const isLiftValue = (value: unknown): value is LiftValue =>
+  value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean"
 
 /** what may stand for a value of type `A`: a node, or a plain value that lifts to one */
 export type In<A> = Expr<A> | Liftable<A>
@@ -66,10 +73,10 @@ export type Lift<T> =
   : IsErasedObject<T> extends true ? never
   : T extends LiftValue ? LiteralExpr<T>
   : T extends (...args: any[]) => any ? never
-  : T extends readonly unknown[] ? ArrayExpr<Extract<LiftEach<T>, Expr<any>[]>>
+  : T extends readonly unknown[] ? LiftedArray<T>
   : T extends object ?
       StringKeyed<T> extends never ? never
-    : ObjectExpr<{ readonly [K in keyof T]: Lift<T[K]> }>
+    : LiftedObject<T>
   : never
 
 /** the type a value denotes once lifted; function types are preserved */
@@ -115,18 +122,27 @@ export type CheckContextual<E extends Expr<any>, A> =
 
 type ValidStructuralLiftProof = true | readonly ValidStructuralLiftProof[] | { readonly [key: string]: ValidStructuralLiftProof }
 
-type StructuralLiftProof<T> =
-    Type.IsAny<T> extends true ? true
+type StructuralLiftProof<T, NeedsType extends boolean = false> =
+    Type.IsAny<T> extends true ?
+      NeedsType extends true ? false
+    : true
   : T extends FailedCheck ? false
-  : T extends Expr<any> ? true
+  : T extends Expr<any> ?
+      NeedsType extends true ?
+        T extends TypedExpr<any> ? true
+      : false
+    : true
   : T extends LiftValue ? true
   : IsErasedObject<T> extends true ? false
   : T extends (...args: any[]) => any ? false
-  : T extends readonly unknown[] ? { readonly [K in keyof T]-?: StructuralLiftProof<Required<T>[K]> }
+  : T extends readonly unknown[] ? { readonly [K in keyof T]-?: StructuralLiftProof<Required<T>[K], NeedsType> }
   : T extends object ?
       StringKeyed<T> extends never ? false
-    : { readonly [K in keyof T]-?: StructuralLiftProof<Required<T>[K]> }
+    : { readonly [K in keyof T]-?: StructuralLiftProof<Required<T>[K], NeedsType> }
   : false
+
+type LiftMetadata<T, Descriptor extends Type.Type<any>> = [StructuralLiftProof<T, true>] extends [ValidStructuralLiftProof] ? Descriptor
+  : Descriptor | undefined
 
 export type CheckLiftable<T> =
     Type.IsAny<T> extends true ? []
@@ -151,25 +167,6 @@ type FailingFields<F> =
 
 type CheckFields<F> = [FailingFields<F>] extends [never] ? [] : FailingFields<F>
 
-type RecursiveLiftDiagnostic<T, Seen extends readonly unknown[] = []> =
-    Type.IsAny<T> extends true ? never
-  : T extends Exclude<FailedCheck, undefined> ? ["cannot lift", T]
-  : T extends Expr<any> ? never
-  : IsErasedObject<T> extends true ? ["cannot lift a value typed", T]
-  : SeenType<T, Seen> extends true ? never
-  : T extends readonly unknown[] ? RecursiveLiftDiagnostic<T[number], [...Seen, T]>
-  : T extends object ? { [K in keyof T]-?: RecursiveLiftDiagnostic<T[K], [...Seen, T]> }[keyof T]
-  : never
-
-export type CheckLift<T> =
-    Type.IsAny<T> extends true ? []
-  : [T] extends [Expr<any>] ? []
-  : [T] extends [LiftValue] ? []
-  : [RecursiveLiftDiagnostic<T>] extends [never] ?
-      [T] extends [In<Value<T>>] ? []
-    : ["cannot lift", T]
-  : Extract<RecursiveLiftDiagnostic<T>, unknown[]>
-
 const plainFields = <F extends { readonly [key: string]: unknown }>(fields: F): Array<readonly [string, unknown]> => {
   if (Object.getPrototypeOf(fields) !== Object.prototype) {
     throw new Error(`fields must be a plain object literal with Object.prototype`)
@@ -190,14 +187,12 @@ const plainFields = <F extends { readonly [key: string]: unknown }>(fields: F): 
 /** lifts a plain value to a node; a value node passes through */
 export const lift = <const X>(x: X, ..._check: CheckLiftable<X>): Lift<X> => {
   if (isNode(x) && !isType(x)) return x as unknown as Lift<X>
-  if (typeof x === "string") return string(x) as unknown as Lift<X>
-  if (typeof x === "number") return number(x) as unknown as Lift<X>
-  if (typeof x === "boolean") return boolean(x) as unknown as Lift<X>
+  if (isLiftValue(x)) return literalExpr(x) as unknown as Lift<X>
   if (globalThis.Array.isArray(x)) return array(...(x as never[])) as unknown as Lift<X>
   if (x !== null && typeof x === "object") {
     return object(x as never) as unknown as Lift<X>
   }
-  throw new Error(`cannot lift ${x === null ? "null" : typeof x}`)
+  throw new Error(`cannot lift ${typeof x}`)
 }
 
 /**
@@ -217,7 +212,7 @@ export interface Ref<
   readonly mutable: Mutable
   readonly fresh: Fresh
   readonly typeParams: TypeParams
-  readonly type?: Type.Type<A> | undefined
+  readonly type: Type.Type<A> | undefined
 }
 
 export const ref = <A, Mutable extends boolean, Fresh extends boolean, TypeParams extends Type.AnyTypeParams = []>(
@@ -239,37 +234,48 @@ export const ref = <A, Mutable extends boolean, Fresh extends boolean, TypeParam
   })
 
 /**
- * A host value the program uses but does not declare: an import when it has a
- * `source`, a global otherwise. It is named by `name`, which is never renamed,
- * and the type argument is all the program knows about it.
+ * An external is emitted by its exact name. An optional type node describes
+ * the value to operations that inspect its type during stage 1.
  */
-export interface ExternalExpr<A = unknown> extends Expr<A> {
+export interface ExternalExpr<A = unknown, T extends Metadata = Metadata> extends Expr<A, T> {
   readonly kind: "external"
   readonly name: string
   readonly source?: string | undefined
 }
 
-export const external = <A>(name: string, source: string | undefined): ExternalExpr<A> => makeNode({ kind: "external", name, source })
+interface ExternalOptions {
+  readonly from: string
+}
 
-type LiteralValue = string | number | boolean | null
+/** An external with a stage-1 denotation. Set `from` to import it by name as a namespace. */
+export function external<A>(name: string, options?: ExternalOptions): ExternalExpr<A, undefined>
+/** The type node supplies both the denotation and the metadata for property reads and guards. */
+export function external<T extends Type.Type<any>>(name: string, type: T, options?: ExternalOptions): ExternalExpr<Type.TypeDenotes<T>, T>
+export function external(name: string, typeOrOptions?: Type.Type<any> | ExternalOptions, options?: ExternalOptions): ExternalExpr<any> {
+  if (isType(typeOrOptions)) return makeNode({ kind: "external", name, type: typeOrOptions, source: options?.from })
+  const source = typeOrOptions && "from" in typeOrOptions ? typeOrOptions.from : undefined
+  return makeNode({ kind: "external", name, type: undefined, source })
+}
 
-export interface LiteralExpr<Value extends LiteralValue> extends Expr<Value> {
+export interface LiteralExpr<Value extends LiftValue> extends Expr<Value> {
   readonly kind: "literal"
   readonly value: Value
   readonly type: Type.Literal<Value>
 }
 
-const literalExpr = <const Value extends LiteralValue>(value: Value): LiteralExpr<Value> => {
+const literalExpr = <const Value extends LiftValue>(value: Value): LiteralExpr<Value> => {
   if (typeof value === "number" && !globalThis.Number.isFinite(value)) {
     throw new Error(`expression number must be finite, got ${globalThis.String(value)}`)
   }
   return makeNode({ kind: "literal", value, type: Type.Literal(value) }) as LiteralExpr<Value>
 }
 
-export const string = <const Value extends string>(value: Value): LiteralExpr<Value> => literalExpr(value)
-export const number = <const Value extends number>(value: Value): LiteralExpr<Value> => literalExpr(value)
-export const boolean = <const Value extends boolean>(value: Value): LiteralExpr<Value> => literalExpr(value)
-const null_ = (): LiteralExpr<null> => literalExpr(null)
+export interface UndefinedExpr extends Expr<undefined> {
+  readonly kind: "undefined"
+  readonly type: typeof Type.Undefined
+}
+
+const undefinedExpr: UndefinedExpr = makeNode({ kind: "undefined", type: Type.Undefined })
 
 export interface ExprFields {
   readonly [key: string]: Expr<any>
@@ -279,24 +285,46 @@ export type ObjectExprFields<F extends ExprFields> = {
   -readonly [K in keyof F]: WidenFresh<F[K]>
 }
 
-export interface ObjectExpr<F extends ExprFields = ExprFields> extends Expr<ObjectExprFields<F>> {
+export interface ObjectExpr<F extends ExprFields = ExprFields, T extends Type.Object | undefined = Type.Object | undefined>
+  extends Expr<ObjectExprFields<F>, T>
+{
   readonly kind: "object"
   readonly fields: F
-  readonly type?: Type.Object | undefined
 }
+
+type LiftedObject<F> = ObjectExpr<{ readonly [K in keyof F]: Lift<F[K]> }, LiftMetadata<F, Type.Object>>
 
 export const object = <const F extends Record<string, unknown>>(
   fields: F & Checked<CheckFields<F>>,
-): ObjectExpr<{ readonly [K in keyof F]: Lift<F[K]> }> => {
+): LiftedObject<F> => {
   const entries = plainFields(fields).map(([key, value]) => [key, lift(value as never)])
-  return typed({ kind: "object", fields: globalThis.Object.fromEntries(entries) }) as ObjectExpr<{ readonly [K in keyof F]: Lift<F[K]> }>
+  return typed({ kind: "object", fields: globalThis.Object.fromEntries(entries) }) as LiftedObject<F>
 }
+
+type FieldMetadata<T> =
+    T extends Type.Field<infer F, any, infer Optional> ?
+      true extends Optional ? Type.Type<any>
+    : F
+  : Extract<T, Type.Type<any>>
+
+type PropMetadata<T, K extends string> =
+    T extends Type.Object<infer Fields> ?
+      string extends keyof Fields ? Type.Type<any>
+    : K extends keyof Fields ? FieldMetadata<Fields[K]>
+    : Type.Type<any>
+  : K extends "length" ?
+      T extends Type.Tuple<infer Items> ? Type.Literal<Items["length"]>
+    : T extends Type.Array<any, boolean> | StringMetadata | Type.Template | Type.Function ? typeof Type.Number
+    : T extends Type.Type<any> ? Type.Type<any>
+    : undefined
+  : T extends Type.Type<any> ? Type.Type<any>
+  : undefined
 
 export interface Prop<O extends Expr<any>, K extends string> extends Expr<K extends keyof Denotes<O> ? PropResult<Denotes<O>, K> : never> {
   readonly kind: "prop"
   readonly object: O
   readonly key: K
-  readonly type?: Type.Type<any> | undefined
+  readonly type: PropMetadata<O["type"], K>
 }
 
 export const prop = <const O, const K extends string & keyof Value<O>>(
@@ -307,8 +335,8 @@ export const prop = <const O, const K extends string & keyof Value<O>>(
   return typed({ kind: "prop", object: lift(object as never), key }) as Prop<Extract<Lift<O>, Expr<any>>, K>
 }
 
-export const checkedProp = <A>(object: Expr<unknown>, key: string, expected: Type.Type<A>): Expr<A> => {
-  const type = object.type as Type.AnyType | undefined
+export const checkedProp = <T extends Type.Type<any>>(object: Expr<unknown, Type.Object>, key: string, expected: T): Expr<Type.TypeDenotes<T>, T> => {
+  const type = object.type
   if (type?.kind !== "object") throw new Error(`checkedProp requires concrete object metadata for "${key}"`)
   if (!globalThis.Object.hasOwn(type.fields, key)) throw new Error(`checkedProp cannot find own field "${key}"`)
   const entry = type.fields[key]
@@ -341,11 +369,24 @@ type CheckIndex<O extends readonly unknown[], I extends Expr<number>> =
   : `${Denotes<I>}` extends TupleKeys<O> ? []
   : ["tuple index is out of range", Denotes<I>]
 
+type KnownIndex<T> =
+    T extends typeof Type.Number | Type.Literal<number> ? true
+  : T extends Type.Union<infer Members> ? KnownIndex<Members[number]>
+  : false
+
+type IndexMetadata<T, I> =
+    T extends Type.Array<any, boolean> ? Type.Type<any>
+  : T extends Type.Tuple ?
+      false extends KnownIndex<I> ? Metadata
+    : Type.Type<any>
+  : T extends Type.Union<infer Members> ? IndexMetadata<Members[number], I>
+  : Metadata
+
 export interface Index<O extends Expr<readonly unknown[]>, I extends Expr<number>> extends Expr<IndexResult<Denotes<O>, I>> {
   readonly kind: "index"
   readonly object: O
   readonly index: I
-  readonly type?: Type.Type<any> | undefined
+  readonly type: IndexMetadata<O["type"], I["type"]>
 }
 
 export const index = <const O extends In<readonly unknown[]>, const I extends In<number>>(
@@ -360,29 +401,50 @@ export const index = <const O extends In<readonly unknown[]>, const I extends In
 }
 
 /** an element is inferred the way a `let` would infer it */
-export interface ArrayExpr<Elements extends Expr<any>[]> extends Expr<WidenFresh<Elements[number]>[]> {
+export interface ArrayExpr<Elements extends Expr<any>[], T extends Type.Array | undefined = Type.Array | undefined>
+  extends Expr<WidenFresh<Elements[number]>[], T>
+{
   readonly kind: "array"
   readonly elements: Elements
-  readonly type?: Type.Array<any> | undefined
 }
 
-type LiftedElements<Elements extends readonly unknown[]> = Extract<LiftEach<Elements>, Expr<any>[]>
+type LiftedArray<Elements extends readonly unknown[]> = ArrayExpr<Extract<LiftEach<Elements>, Expr<any>[]>, LiftMetadata<Elements, Type.Array>>
 
 export const array = <const Elements extends readonly unknown[]>(
   ...elements: Elements & Checked<CheckElements<Elements>>
-): ArrayExpr<LiftedElements<Elements>> => {
+): LiftedArray<Elements> => {
   const lifted = (elements as readonly unknown[]).map((element) => lift(element as never))
-  return typed({ kind: "array", elements: lifted }) as ArrayExpr<LiftedElements<Elements>>
+  return typed({ kind: "array", elements: lifted }) as LiftedArray<Elements>
 }
 
 export type BinaryOperator = "+" | "-" | "*" | "/" | "%" | "===" | "!==" | "<" | "<=" | ">" | ">=" | "&&" | "||" | "in" | "instanceof"
+
+type NumericMetadata<T> =
+    [T] extends [typeof Type.Number | Type.Literal<number>] ? typeof Type.Number
+  : [T] extends [typeof Type.BigInt | Type.Literal<bigint>] ? typeof Type.BigInt
+  : Metadata
+
+type StringMetadata = typeof Type.String | Type.Literal<string>
+type AddMetadata<L, R> =
+    [L | R] extends [Type.Literal | Type.Primitive<Exclude<Type.PrimitiveName, "symbol">>] ?
+      [L] extends [StringMetadata] ? typeof Type.String
+    : [R] extends [StringMetadata] ? typeof Type.String
+    : NumericMetadata<L | R>
+  : Metadata
+type BinaryMetadata<Op, L, R> =
+    Op extends "===" | "!==" | "<" | "<=" | ">" | ">=" | "in" | "instanceof" ? typeof Type.Boolean
+  : [L | R] extends [Type.Type<any>] ?
+      Op extends "&&" | "||" ? Type.Type<any>
+    : Op extends "+" ? AddMetadata<L, R>
+    : NumericMetadata<L | R>
+  : Metadata
 
 export interface Binary<Op extends BinaryOperator, L extends Expr<any>, R extends Expr<any>> extends Expr<BinaryResult<Op, Denotes<L>, Denotes<R>>> {
   readonly kind: "binary"
   readonly op: Op
   readonly left: L
   readonly right: R
-  readonly type?: Type.Type<any> | undefined
+  readonly type: BinaryMetadata<Op, L["type"], R["type"]>
 }
 
 export const binary = <const Op extends BinaryOperator, const L, const R>(
@@ -414,13 +476,13 @@ export const gte = operator(">=")
 export const and = operator("&&")
 export const or = operator("||")
 
-export type UnaryOperator = "!" | "typeof"
+export type UnaryOperator = "!" | "typeof" | "-"
 
-export interface Unary<Op extends UnaryOperator, E extends Expr<any>> extends Expr<UnaryResult<Op>> {
+export interface Unary<Op extends UnaryOperator, E extends Expr<any>> extends Expr<UnaryResult<Op, Denotes<E>>> {
   readonly kind: "unary"
   readonly op: Op
   readonly operand: E
-  readonly type?: Type.Type<any> | undefined
+  readonly type: Op extends "-" ? NumericMetadata<E["type"]> : Type.Type<any>
 }
 
 export const unary = <const Op extends UnaryOperator, const E>(
@@ -431,6 +493,9 @@ export const unary = <const Op extends UnaryOperator, const E>(
   return typed({ kind: "unary", op, operand: lift(operand as never) }) as Unary<Op, Lift<E>>
 }
 
+export const neg = <const E extends In<number | bigint>>(operand: E, ..._check: CheckLiftable<E>): Unary<"-", Lift<E>> =>
+  unary("-", operand, ..._check as never)
+
 export const not = <const E>(operand: E, ..._check: CheckLiftable<E>): Unary<"!", Lift<E>> => unary("!", operand, ..._check as never)
 const typeof_ = <const E>(operand: E, ..._check: CheckLiftable<E>): Unary<"typeof", Lift<E>> => unary("typeof", operand, ..._check as never)
 
@@ -438,16 +503,24 @@ export interface TemplateExpr extends Expr<string> {
   readonly kind: "template"
   readonly parts: readonly string[]
   readonly exprs: Expr<any>[]
-  readonly type?: Type.Type<string> | undefined
+  readonly type: Type.Type<string>
 }
+
+type TemplateSymbols<T extends readonly unknown[]> = {
+  [K in keyof T]: Type.IsAny<Value<T[K]>> extends true ? never : Extract<Value<T[K]>, symbol>
+}[number]
 
 export const template = <const Parts extends readonly string[], const Exprs extends readonly unknown[]>(
   parts: Parts,
-  ...exprs: Exprs & Checked<CheckElements<Exprs>>
+  ...exprs:
+    & Exprs
+    & Checked<CheckElements<Exprs>>
+    & Checked<[TemplateSymbols<Exprs>] extends [never] ? [] : ["a template cannot interpolate a symbol"]>
 ): TemplateExpr => {
   if (parts.length !== exprs.length + 1) {
     throw new Error(`a template with ${exprs.length} exprs needs ${exprs.length + 1} parts, got ${parts.length}`)
   }
+  if (parts.some((part) => typeof part !== "string")) throw new Error("invalid escape in template")
   return typed({ kind: "template", parts, exprs: exprs.map((expr) => lift(expr as never)) }) as TemplateExpr
 }
 
@@ -456,7 +529,7 @@ export interface Cond<C extends Expr<any>, T extends Expr<any>, E extends Expr<a
   readonly condition: C
   readonly then: T
   readonly else: E
-  readonly type?: Type.Type<any> | undefined
+  readonly type: [T | E] extends [TypedExpr<any>] ? Type.Type<any> : Metadata
 }
 
 export type CheckBoolean<T> = [Value<T>] extends [boolean] ? [] : ["condition must be boolean", Value<T>]
@@ -476,7 +549,7 @@ export const cond = <const C, const T, const E>(
 
 export type ParamForm = "required" | "optional" | "rest"
 
-/** a rest param is declared by its element type: `rest("tags", string)` is `...tags: string[]` */
+/** A parameter carries the type written in its declaration, including an array or tuple for a rest parameter. */
 export interface Param<Name extends string = string, A = unknown, Form extends ParamForm = "required"> extends ValueBinding {
   readonly kind: "param"
   readonly id: BindingId
@@ -488,24 +561,26 @@ export interface Param<Name extends string = string, A = unknown, Form extends P
 export type AnyParam = Param<string, any, ParamForm>
 export type AnyParams = AnyParam[]
 
-const makeParam = <Name extends string, A, Form extends ParamForm>(
+const makeParam = <Name extends string, T extends Type.Type<any>, Form extends ParamForm>(
   form: Form,
   nameHint: Name,
-  type: Type.Type<A>,
-): Param<Name, A, Form> => makeNode({ kind: "param", id: freshBindingId(), nameHint, type, form })
+  type: T,
+): Param<Name, Type.TypeDenotes<T>, Form> & { readonly type: T } => makeNode({ kind: "param", id: freshBindingId(), nameHint, type, form })
 
-export const param = <const Name extends string, A>(nameHint: Name, type: Type.Type<A>): Param<Name, A> => makeParam("required", nameHint, type)
+export const param = <const Name extends string, T extends Type.Type<any>>(nameHint: Name, type: T) => makeParam("required", nameHint, type)
 
-export const optional = <const Name extends string, A>(nameHint: Name, type: Type.Type<A>): Param<Name, A, "optional"> =>
-  makeParam("optional", nameHint, type)
+export const optional = <const Name extends string, T extends Type.Type<any>>(nameHint: Name, type: T) => makeParam("optional", nameHint, type)
 
-export const rest = <const Name extends string, A>(nameHint: Name, type: Type.Type<A>): Param<Name, A, "rest"> => makeParam("rest", nameHint, type)
+export const rest = <const Name extends string, T extends Type.Type<any>>(nameHint: Name, type: T, ..._check: Type.CheckFunctionRest<T>) =>
+  makeParam("rest", nameHint, type)
 
 /** the argument tuple a parameter list accepts */
 export type PlainParams<Params extends AnyParams> =
     Params extends [infer Head extends Param<string, any, any>, ...infer Tail extends AnyParams] ?
       Head extends Param<any, infer A, infer Form> ?
-        Form extends "rest" ? [...A[]]
+        Form extends "rest" ?
+          A extends readonly unknown[] ? [...A]
+        : never
       : Form extends "optional" ? [item?: A | undefined, ...rest: PlainParams<Tail>]
       : [A, ...PlainParams<Tail>]
     : never
@@ -513,7 +588,9 @@ export type PlainParams<Params extends AnyParams> =
 
 /** the refs an implementation receives, keyed by parameter name */
 export type ParamBindings<Params extends AnyParams> = {
-  readonly [P in Params[number] as P["nameHint"]]: P extends Param<any, infer A, infer Form> ? Ref<ParamBindingType<A, Form>, true, false> : never
+  readonly [P in Params[number] as P["nameHint"]]: P extends Param<any, infer A, infer Form>
+    ? Ref<ParamBindingType<A, Form>, true> & { readonly type: Form extends "optional" ? Type.Union<[P["type"], typeof Type.Undefined]> : P["type"] }
+    : never
 }
 
 export const paramBindings = <Params extends AnyParams>(params: Params): ParamBindings<Params> => {
@@ -570,12 +647,16 @@ export type FnRef<Params extends AnyParams, Return, TypeParams extends Type.AnyT
   ? Ref<(...args: PlainParams<Params>) => Return, false, false, []>
   : Ref<GenericSignature<Params, Return, TypeParams>, false, false, TypeParams>
 
-export interface CallExpr<Args extends Expr<any>[] = Expr<any>[], Return = unknown> extends Expr<Return> {
+export interface CallExpr<Args extends Expr<any>[] = Expr<any>[], Return = unknown, T extends Metadata = Metadata> extends Expr<Return, T> {
   readonly kind: "call"
   readonly callee: Expr<any>
   readonly args: Args
-  readonly type?: Type.Type<any> | undefined
 }
+
+type CallMetadata<T> =
+    T extends { readonly kind: "function"; readonly return: infer R extends Type.Type<any> } ? R
+  : T extends undefined ? undefined
+  : Metadata
 
 type ArgumentErrors<P extends readonly unknown[], Args extends readonly unknown[]> = Exclude<
   { [K in keyof Args]: CheckContextual<Lift<Args[K]>, ElementTarget<P, K>> }[number],
@@ -584,10 +665,11 @@ type ArgumentErrors<P extends readonly unknown[], Args extends readonly unknown[
 type CheckArguments<P extends readonly unknown[], Args extends readonly unknown[]> = [ArgumentErrors<P, Args>] extends [never] ? []
   : ArgumentErrors<P, Args>
 
-export const call = <P extends readonly unknown[], R, const Args extends readonly unknown[]>(
-  callee: Expr<(...args: P) => R>,
+export const call = <P extends readonly unknown[], R, T extends Metadata, const Args extends readonly unknown[]>(
+  callee: Expr<(...args: P) => R, T>,
   ...args: Args & { [K in keyof P]: In<P[K]> | Expr<any> } & Checked<CheckElements<Args>> & Checked<CheckArguments<P, Args>>
-): CallExpr<Expr<any>[], R> => typed({ kind: "call", callee, args: args.map((arg) => lift(arg as never)) }) as CallExpr<Expr<any>[], R>
+): CallExpr<Expr<any>[], R, CallMetadata<T>> =>
+  typed({ kind: "call", callee, args: args.map((arg) => lift(arg as never)) }) as CallExpr<Expr<any>[], R, CallMetadata<T>>
 
 export type InstantiateParams<Params extends AnyParams, TypeParams extends Type.AnyTypeParams, TypeArgs extends Type.Type<any>[]> = {
   [K in keyof Params]: Params[K] extends Param<infer Name, infer A, infer Form>
@@ -600,13 +682,15 @@ export interface Instantiation<
   Return = unknown,
   TypeParams extends Type.AnyTypeParams = Type.AnyTypeParams,
   TypeArgs extends Type.Type<any>[] = Type.Type<any>[],
+  T extends Metadata = Metadata,
 > extends
   Expr<(...args: PlainParams<InstantiateParams<Params, TypeParams, TypeArgs>>) => Type.Substitute<Return, TypeParams, Type.ArgTypes<TypeArgs>>>
 {
   readonly kind: "instantiation"
   readonly callee: Expr<GenericSignature<Params, Return, TypeParams>> & { readonly typeParams: TypeParams }
   readonly typeArgs: TypeArgs
-  readonly type?: Type.Function | undefined
+  readonly type: T extends Type.Function ? SignatureType<Type.Type<Type.Substitute<Return, TypeParams, Type.ArgTypes<TypeArgs>>>>
+    : Type.Function | undefined
 }
 
 type CheckTypeArgs<TypeParams extends Type.AnyTypeParams, TypeArgs extends Type.Type<any>[]> =
@@ -615,51 +699,78 @@ type CheckTypeArgs<TypeParams extends Type.AnyTypeParams, TypeArgs extends Type.
     : TypeArgs
   : never
 
-export const instantiate = <Params extends AnyParams, Return, TypeParams extends Type.AnyTypeParams, TypeArgs extends Type.Type<any>[]>(
-  callee: Expr<GenericSignature<Params, Return, TypeParams>> & { readonly typeParams: TypeParams },
+export const instantiate = <
+  Params extends AnyParams,
+  Return,
+  TypeParams extends Type.AnyTypeParams,
+  TypeArgs extends Type.Type<any>[],
+  T extends Metadata,
+>(
+  callee: Expr<GenericSignature<Params, Return, TypeParams>, T> & { readonly typeParams: TypeParams },
   ...typeArgs: CheckTypeArgs<TypeParams, TypeArgs>
-): Instantiation<Params, Return, TypeParams, TypeArgs> =>
-  typed({ kind: "instantiation", callee, typeArgs: typeArgs as Type.Type<any>[] }) as Instantiation<Params, Return, TypeParams, TypeArgs>
+): Instantiation<Params, Return, TypeParams, TypeArgs, T> =>
+  typed({ kind: "instantiation", callee, typeArgs: typeArgs as Type.Type<any>[] }) as Instantiation<Params, Return, TypeParams, TypeArgs, T>
 
-export interface Arrow<Params extends AnyParams = AnyParams, Return = unknown, P extends Phase = Phase, TypeParams extends Type.AnyTypeParams = []>
-  extends Expr<TypeParams extends [] ? (...args: PlainParams<Params>) => Return : GenericSignature<Params, Return, TypeParams>>
-{
+export type SignatureType<Declared extends Metadata> = Declared extends Type.Type<any> ? Type.Function & { readonly return: Declared }
+  : Type.Function | undefined
+
+export interface Arrow<
+  Params extends AnyParams = AnyParams,
+  Return = unknown,
+  P extends Phase = Phase,
+  TypeParams extends Type.AnyTypeParams = [],
+  Declared extends Metadata = Metadata,
+> extends Expr<TypeParams extends [] ? (...args: PlainParams<Params>) => Return : GenericSignature<Params, Return, TypeParams>> {
   readonly kind: "arrow"
   readonly typeParams: TypeParams
   readonly params: Params
   readonly returnType?: Type.Type<Return> | undefined
   readonly body: Block<Statement<P>>
-  readonly type?: Type.Function | undefined
+  readonly type: SignatureType<Declared>
 }
 
 /** unlike a declaration, an arrow's body runs at construction */
-export const arrow = <
+export function arrow<
+  const TypeParams extends Type.AnyTypeParams,
   const Params extends AnyParams = [],
   Declared extends Type.Type<any> | undefined = undefined,
-  const TypeParams extends Type.AnyTypeParams = [],
-  Yields extends NonLoopStatement = NonLoopStatement,
+  Yields extends NonLoopStatement = never,
   const Final = unknown,
 >(
-  spec: FnSpec<Params, Declared, TypeParams, Yields, Final> & Checked<CheckParams<Params>> & Checked<Type.CheckTypeParamNames<TypeParams>>,
-): FnResult<Params, Declared, TypeParams, Yields, Final, Arrow<Params, ImplReturn<Declared, Final, Yields>, Phase, TypeParams>> => {
-  const params = (spec.params ?? []) as Params
+  spec: GenericFnSpec<TypeParams, Params, Declared, Yields, Final> & Checked<CheckParams<Params>> & Checked<Type.CheckTypeParamNames<TypeParams>>,
+): FnResult<Params, Declared, TypeParams, Yields, Final, Arrow<Params, ImplReturn<Declared, Final, Yields>, Phase, TypeParams, Declared>>
+export function arrow<
+  const Params extends AnyParams = [],
+  Declared extends Type.Type<any> | undefined = undefined,
+  Yields extends NonLoopStatement = never,
+  const Final = unknown,
+>(
+  spec: CheckedFnSpec<Params, Declared, Yields, Final>,
+): FnResult<Params, Declared, [], Yields, Final, Arrow<Params, ImplReturn<Declared, Final, Yields>, Phase, [], Declared>>
+export function arrow(input: AnyFnSpec): Arrow<any, any, Phase, any, any> | FailedCheck {
+  const spec = functionSpec(input)
+  const params = spec.params ?? []
   return typed({
     kind: "arrow",
     params,
-    typeParams: spec.typeParams ?? [],
+    typeParams: spec.typeParams,
     returnType: spec.returns,
     body: materializeBody(() => spec.body(paramBindings(params))),
-  }) as FnResult<Params, Declared, TypeParams, Yields, Final, Arrow<Params, ImplReturn<Declared, Final, Yields>, Phase, TypeParams>>
+  }) as Arrow<AnyParams, any, Phase, Type.AnyTypeParams>
 }
 
 /** an expression whose type follows from its children */
-export type Composite<P extends Phase = Phase> = Exclude<AnyExpr<P>, Ref<any, any, any, any> | ExternalExpr<any> | LiteralExpr<LiteralValue>>
+export type Composite<P extends Phase = Phase> = Exclude<
+  AnyExpr<P>,
+  Ref<any, any, any, any> | ExternalExpr<any> | LiteralExpr<LiftValue> | UndefinedExpr
+>
 
 /** every expression node */
 export type AnyExpr<P extends Phase = Phase> =
   | Ref<any, any, any, any>
   | ExternalExpr<any>
-  | LiteralExpr<LiteralValue>
+  | LiteralExpr<LiftValue>
+  | UndefinedExpr
   | Prop<Expr<any>, string>
   | Index<Expr<readonly unknown[]>, Expr<number>>
   | ObjectExpr
@@ -672,4 +783,4 @@ export type AnyExpr<P extends Phase = Phase> =
   | Instantiation<AnyParams, any, Type.AnyTypeParams, Type.Type<any>[]>
   | Arrow<AnyParams, any, P, Type.AnyTypeParams>
 
-export { null_ as null, typeof_ as typeof }
+export { typeof_ as typeof, undefinedExpr as undefined }

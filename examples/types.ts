@@ -1,19 +1,15 @@
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
-
-const T = $.TypeParam("T")
-const K = $.TypeParam("K")
-const U = $.TypeParam("U")
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
 export const program = $.build(function*() {
   const Unwrap = yield* $.type("Unwrap", {
-    params: [T],
-    body: $.Conditional(T, $.Promise($.Infer("U")), U, T),
+    params: [$.TypeParam("T")],
+    body: ({ T }) => $.Conditional(T, $.Promise($.Infer("U")), ({ U }) => U, T),
   })
 
   const Boxed = yield* $.type("Boxed", {
-    params: [T],
-    body: $.Mapped("K", T, $.Object({ value: $.IndexedAccess(T, K) })),
+    params: [$.TypeParam("T")],
+    body: ({ T }) => $.Mapped("K", T, (K) => $.Object({ value: $.IndexedAccess(T, K) })),
   })
 
   const Config = yield* $.type(
@@ -31,7 +27,7 @@ export const program = $.build(function*() {
 
   const Hook = yield* $.type("Hook", $.Template(["on-", ""], $.Union($.Literal("start"), $.Literal("stop"))))
 
-  const Logger = yield* $.type("Logger", $.Function([Hook], $.String, $.Array($.String)))
+  const Logger = yield* $.type("Logger", $.Function([Hook, $.rest("parts", $.Array($.String))], $.String))
 
   const BoxedConfig = yield* $.type("BoxedConfig", $.Apply(Boxed, [Config]))
 
@@ -40,16 +36,12 @@ export const program = $.build(function*() {
   const address = yield* $.fn("address", {
     params: [$.param("config", Named)],
     returns: $.String,
-    body: function*({ config }) {
-      return $.template(["", "@", ":", ""], $.prop(config, "name"), $.prop(config, "host"), $.prop(config, "port"))
-    },
+    body: ({ config }) => $.template`${$.prop(config, "name")}@${$.prop(config, "host")}:${$.prop(config, "port")}`,
   })
 
   const log = yield* $.fn("log", {
-    params: [$.param("event", Hook), $.rest("parts", $.String)],
-    body: function*({ event, parts }) {
-      return $.template(["", " (", " parts)"], event, $.prop(parts, "length"))
-    },
+    params: [$.param("event", Hook), $.rest("parts", $.Array($.String))],
+    body: ({ event, parts }) => $.template`${event} (${$.prop(parts, "length")} parts)`,
   })
 
   const server = yield* $.const("server", {
@@ -81,4 +73,4 @@ export const typeChecks = (boxed: Boxed, resolved: Resolved, started: Started): 
   const _notAString: string = resolved
 }
 
-console.log(emitProgram(program))
+console.log(emitTs(program))

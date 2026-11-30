@@ -1,5 +1,5 @@
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
 interface Source {
   read(): string
@@ -8,7 +8,7 @@ interface Source {
 }
 
 export const program = $.build(function*() {
-  const source = $.hostValue<Source>("source")
+  const source = $.external<Source>("source")
   const raw = $.call($.prop(source, "read"))
   const decorated = yield* $.const("decorated", $.add(raw, "!"))
 
@@ -17,11 +17,9 @@ export const program = $.build(function*() {
     body: function*({ score }) {
       yield* $.if($.gte(score, 90), function*() {
         yield* $.return("A")
-      }).pipe(
-        $.elseIf($.gte(score, 60), function*() {
-          yield* $.return("B")
-        }),
-      )
+      }).elseIf($.gte(score, 60), function*() {
+        yield* $.return("B")
+      })
       return "C"
     },
   })
@@ -39,4 +37,4 @@ export const program = $.build(function*() {
   return $.lift({ decorated, label, total })
 })
 
-console.log(emitProgram(program))
+console.log(emitTs(program))

@@ -1,5 +1,5 @@
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
 export const program = $.build(function*() {
   const Result = yield* $.type("Result", {
@@ -29,4 +29,4 @@ export const program = $.build(function*() {
   return outcome
 })
 
-console.log(emitProgram(program))
+console.log(emitTs(program))

@@ -52,7 +52,7 @@ export const probes: Probe[] = [
     method: "hover",
     anchor: "const row =",
     offset: 8,
-    require: ["label: $.LiteralExpr<\"draft\">", "count: $.LiteralExpr<1>"],
+    require: ["label: LiteralExpr<\"draft\">", "count: LiteralExpr<1>"],
     maxLength: 400,
   },
   { id: "call-result", method: "hover", anchor: "const result", offset: 8, require: ["Ref<number, false, false, []>"], maxLength: 250 },

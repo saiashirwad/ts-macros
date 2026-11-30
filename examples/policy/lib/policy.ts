@@ -1,6 +1,5 @@
-import * as $ from "../../../src/index.ts"
-import { validateScopes } from "../../../src/scope.ts"
-import { type ValueNode, walk } from "../../../src/walk.ts"
+import * as $ from "ts-macros"
+import { type Statement, validateScopes, walk } from "ts-macros/ir"
 import { evaluate, operators } from "./evaluate.ts"
 
 export type Placement = { readonly workerId: string; readonly job: string; readonly state: string; readonly startsAt: string }
@@ -12,7 +11,7 @@ export type World = { readonly placement: Placement; readonly evidence: readonly
 
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
 
-type Statements = ReadonlyArray<$.Statement<"built">>
+type Statements = ReadonlyArray<Statement<"built">>
 
 export interface Policy {
   readonly statements: Statements
@@ -53,8 +52,7 @@ const nodeKinds = new Set([
 const hostNames = new Set(["placement", "findEvidence", "validAt", "require", "today", "worker", "assign"])
 
 const restrict = (statements: Statements): Policy => {
-  // SAFETY: a built statement list is a list of value nodes.
-  walk(statements as ValueNode[], (node) => {
+  walk(statements, (node) => {
     if (!nodeKinds.has(node.kind)) throw new Error(`policies cannot contain "${node.kind}"`)
     if (node.kind === "unary" && node.op !== "!") throw new Error(`policies cannot use unary "${node.op}"`)
     if (node.kind === "binary" && !(node.op in operators || node.op === "&&" || node.op === "||")) throw new Error(`policies cannot use "${node.op}"`)

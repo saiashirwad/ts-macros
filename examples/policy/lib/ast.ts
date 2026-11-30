@@ -1,16 +1,15 @@
-import type * as $ from "../../../src/index.ts"
-import { type ValueNode, walk } from "../../../src/walk.ts"
+import type * as $ from "ts-macros"
+import { type AnyExpr, type ValueNode, walk } from "ts-macros/ir"
 import type { Policy } from "./policy.ts"
 
-export const asExpr = (expr: $.Expr<any>): $.AnyExpr => {
+export const asExpr = (expr: $.Expr<any>): AnyExpr => {
   // SAFETY: restrict() admits only node kinds that are expression kinds when they sit in expression position.
-  return expr as $.AnyExpr
+  return expr as AnyExpr
 }
 
 export const nodesOf = (policy: Policy): ValueNode[] => {
   const nodes: ValueNode[] = []
-  // SAFETY: a built statement list is a list of value nodes.
-  walk(policy.statements as ValueNode[], (node) => void nodes.push(node))
+  walk(policy.statements, (node) => void nodes.push(node))
   return nodes
 }
 

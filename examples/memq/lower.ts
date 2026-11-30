@@ -1,5 +1,5 @@
-import * as $ from "../../src/index.ts"
-import { sameType } from "../../src/types/algebra.ts"
+import * as $ from "ts-macros"
+import { sameType } from "ts-macros/ir"
 import type { Cond, Value } from "./ops.ts"
 import { type QueryPlan, validateColumns } from "./plan.ts"
 import type { Scalar, Table } from "./schema.ts"
@@ -31,10 +31,10 @@ const placeholderTypes = (cond: Cond | null, into: Record<string, $.Type<Scalar>
   return into
 }
 
-const value = <T extends Scalar>(v: Value<T>, params: $.Expr<unknown>, type: $.Type<T>): T | $.Expr<T> =>
+const value = <T extends Scalar>(v: Value<T>, params: $.Expr<unknown, $.Object>, type: $.Type<T>): T | $.Expr<T> =>
   v.k === "lit" ? v.v : $.checkedProp(params, v.name, type)
 
-const condition = (row: $.Expr<unknown>, c: Cond, params: $.Expr<unknown>): $.In<boolean> => {
+const condition = (row: $.Expr<unknown, $.Object>, c: Cond, params: $.Expr<unknown, $.Object>): $.In<boolean> => {
   switch (c.k) {
     case "cmp":
       switch (c.kind) {
@@ -69,11 +69,11 @@ export const lower = (plan: QueryPlan, table: Table) => {
   const Output = select
     ? $.Object(Object.fromEntries(Object.entries(select).map(([key, column]): [string, $.Type<Scalar>] => [key, column.type])))
     : Row
-  const project = (row: $.Expr<Row>): $.Expr<Row> =>
+  const project = (row: $.Expr<Row, $.Object>): $.Expr<Row> =>
     select
       ? $.object(
         Object.fromEntries(
-          Object.entries(select).map(([out, column]): [string, $.Expr<Scalar>] => [out, $.checkedProp<Scalar>(row, column.key, column.type)]),
+          Object.entries(select).map(([out, column]): [string, $.Expr<Scalar>] => [out, $.checkedProp(row, column.key, column.type)]),
         ),
       )
       : row
@@ -121,8 +121,8 @@ export const lower = (plan: QueryPlan, table: Table) => {
         })
         const comparator = $.arrow({
           params: [$.param("a", Row), $.param("b", Row)],
-          body: function*({ a, b }) {
-            return plan.orderBy.reduceRight<$.In<number>>((rest, order) => {
+          body: ({ a, b }) =>
+            plan.orderBy.reduceRight<$.In<number>>((rest, order) => {
               const [before, after] = order.dir === "asc" ? [-1, 1] : [1, -1]
               switch (order.col.kind) {
                 case "number": {
@@ -141,8 +141,7 @@ export const lower = (plan: QueryPlan, table: Table) => {
                   return $.cond($.neq(x, y), $.cond(x, after, before), rest)
                 }
               }
-            }, 0)
-          },
+            }, 0),
         })
         yield* $.do($.call($.prop(matched, "sort"), comparator))
         const end = plan.limit === null ? $.prop(matched, "length") : plan.offset + plan.limit

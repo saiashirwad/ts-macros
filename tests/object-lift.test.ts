@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
 
 const constructors = [$.lift<any>, $.object<any>]
 
@@ -36,7 +36,7 @@ test("object lifting rejects unsupported prototypes and descriptors consistently
 })
 
 test("object lifting preserves structure, metadata, child identity, and own special keys", () => {
-  const child = $.number(7)
+  const child = $.lift(7)
   const input = Object.freeze({
     2: "two",
     1: "one",

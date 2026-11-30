@@ -1,24 +1,24 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 import { cases } from "./exactness.ts"
 import { assertType } from "./typing.ts"
 import type { Equal } from "./typing.ts"
 
 test("assignment and call targets see fresh object fields before widening", () => {
-  assert.equal(emitProgram(cases.assignLiteralObject.program), "obj.x = { ok: true };\nconst actual = 1;")
-  assert.equal(emitProgram(cases.callLiteralObject.program), "const actual = consume({ ok: true });")
+  assert.equal(emitTs(cases.assignLiteralObject.program), "obj.x = { ok: true };\nconst actual = 1;")
+  assert.equal(emitTs(cases.callLiteralObject.program), "const actual = consume({ ok: true });")
   const expression = $.object({ ok: true })
   assertType<Equal<$.Denotes<typeof expression>, { ok: boolean }>>()
-  assert.equal($.assign($.prop($.hostValue<{ x: { ok: true } }>("obj"), "x"), expression).kind, "assign")
-  assert.equal($.call($.hostValue<(v: { ok: true }) => number>("consume"), { ok: true }).kind, "call")
+  assert.equal($.assign($.prop($.external<{ x: { ok: true } }>("obj"), "x"), expression).kind, "assign")
+  assert.equal($.call($.external<(v: { ok: true }) => number>("consume"), { ok: true }).kind, "call")
 })
 
 const invalidContextualValues = () => {
-  const target = $.prop($.hostValue<{ x: { ok: true } }>("obj"), "x")
-  const consume = $.hostValue<(v: { ok: true }) => number>("consume")
+  const target = $.prop($.external<{ x: { ok: true } }>("obj"), "x")
+  const consume = $.external<(v: { ok: true }) => number>("consume")
   // @ts-expect-error a wrong literal does not satisfy the contextual target
   $.assign(target, { ok: false })
   // @ts-expect-error a wrong literal node does not satisfy the parameter
@@ -28,9 +28,9 @@ const invalidContextualValues = () => {
   // @ts-expect-error recovering fresh fields must not admit an excess-property literal
   $.call(consume, $.object({ ok: true, extra: 1 }))
   // @ts-expect-error fresh nested arrays must not hide excess object fields
-  $.call($.hostValue<(v: { ok: true }[]) => number>("consume"), $.array($.object({ ok: true, extra: 1 })))
+  $.call($.external<(v: { ok: true }[]) => number>("consume"), $.array($.object({ ok: true, extra: 1 })))
   // @ts-expect-error fresh fields do not repair an argument's wrong primitive type
-  $.call($.hostValue<(v: number) => number>("consume"), $.string("wrong"))
+  $.call($.external<(v: number) => number>("consume"), $.lift("wrong"))
   // @ts-expect-error required argument counts remain enforced
   $.call(consume)
   // @ts-expect-error extra arguments remain forbidden

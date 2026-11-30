@@ -18,9 +18,8 @@ export interface Drained<R, S> {
   readonly result: R
 }
 
-export const drain = <S, R>(body: () => Generator<S, R, unknown>): Drained<R, S> => {
+const drainIterator = <S, R>(iterator: Generator<S, R, unknown>): Drained<R, S> => {
   const statements: S[] = []
-  const iterator = body()
   while (true) {
     const { value, done } = iterator.next()
     if (done) return { statements, result: value }
@@ -28,10 +27,17 @@ export const drain = <S, R>(body: () => Generator<S, R, unknown>): Drained<R, S>
   }
 }
 
+export const drain = <S, R>(body: () => Generator<S, R, unknown>): Drained<R, S> => drainIterator(body())
+
 export const materializeVoid = <S>(body: () => Generator<S, void, unknown>): Block<S> => block(drain(body).statements)
 
-/** drains a body whose return value becomes a trailing `return`, lifting a plain value */
-export const materializeBody = <Y>(body: () => Generator<Y, unknown, unknown>): Block => {
-  const { statements, result } = drain(body)
-  return block([...statements, makeStatement({ kind: "return", value: lift(result as never) })]) as Block
+const isGenerator = (value: unknown): value is Generator<Statement, unknown, unknown> =>
+  value !== null && typeof value === "object" && Symbol.iterator in value && "next" in value && typeof value.next === "function"
+
+/** A body's final value becomes its trailing return. */
+export const materializeBody = (body: () => unknown): Block => {
+  const value = body()
+  const { statements, result } = isGenerator(value) ? drainIterator(value) : { statements: [], result: value }
+  if (result !== undefined) statements.push(makeStatement({ kind: "return", value: lift(result as never) }))
+  return block(statements)
 }

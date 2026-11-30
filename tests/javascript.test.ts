@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { emitProgram } from "ts-macros/targets/js"
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
+import { emitJs } from "ts-macros/emit"
 
-const run = (program: $.Program<unknown>, result: string): any => new Function(`${emitProgram(program)}\nreturn ${result}`)()
+const run = (program: $.Program<unknown>, result: string): any => new Function(`${emitJs(program)}\nreturn ${result}`)()
 
 test("JavaScript erases binding, function, and arrow annotations", () => {
   const program = $.build(function*() {
@@ -32,7 +32,7 @@ test("JavaScript erases binding, function, and arrow annotations", () => {
     return null
   })
   assert.equal(
-    emitProgram(program),
+    emitJs(program),
     "let empty;\nlet count = 2;\nconst offset = 3;\nempty = count;\nfunction add(value) {\n  return value + offset;\n}\nconst double = (value) => {\n  return value * 2;\n};",
   )
   assert.equal(run(program, "double(add(empty))"), 10)
@@ -41,7 +41,7 @@ test("JavaScript erases binding, function, and arrow annotations", () => {
 test("required, optional, and rest parameters preserve their runtime behavior", () => {
   const program = $.build(function*() {
     yield* $.fn("collect", {
-      params: [$.param("first", $.Number), $.optional("second", $.Number), $.rest("rest", $.Number)],
+      params: [$.param("first", $.Number), $.optional("second", $.Number), $.rest("rest", $.Array($.Number))],
       body: function*({ first, second, rest }) {
         return $.object({ first, second, rest })
       },
@@ -49,7 +49,7 @@ test("required, optional, and rest parameters preserve their runtime behavior", 
     yield* $.const(
       "arrow",
       $.arrow({
-        params: [$.param("first", $.Number), $.optional("second", $.Number), $.rest("rest", $.Number)],
+        params: [$.param("first", $.Number), $.optional("second", $.Number), $.rest("rest", $.Array($.Number))],
         body: function*({ first, second, rest }) {
           return $.object({ first, second, rest })
         },
@@ -58,7 +58,7 @@ test("required, optional, and rest parameters preserve their runtime behavior", 
     return null
   })
   assert.equal(
-    emitProgram(program),
+    emitJs(program),
     "function collect(first, second, ...rest) {\n  return { first: first, second: second, rest: rest };\n}\nconst arrow = (first, second, ...rest) => {\n  return { first: first, second: second, rest: rest };\n};",
   )
   for (const name of ["collect", "arrow"]) {
@@ -72,8 +72,8 @@ test("generic declarations and instantiated arrow callees emit runnable JavaScri
   const T = $.TypeParam("T", $.Number)
   const identity = $.arrow({
     typeParams: [T],
-    params: [$.param("value", T)],
-    returns: T,
+    params: ({ T }) => [$.param("value", T)],
+    returns: ({ T }) => T,
     body: function*({ value }) {
       return value
     },
@@ -81,8 +81,8 @@ test("generic declarations and instantiated arrow callees emit runnable JavaScri
   const program = $.build(function*() {
     const fn = yield* $.fn("identity", {
       typeParams: [T],
-      params: [$.param("value", T)],
-      returns: T,
+      params: ({ T }) => [$.param("value", T)],
+      returns: ({ T }) => T,
       body: function*({ value }) {
         return value
       },
@@ -92,7 +92,7 @@ test("generic declarations and instantiated arrow callees emit runnable JavaScri
     return null
   })
   assert.equal(
-    emitProgram(program),
+    emitJs(program),
     "function identity(value) {\n  return value;\n}\nconst first = identity(3);\nconst second = ((value) => {\n  return value;\n})(4);",
   )
   assert.deepEqual(run(program, "[first, second]"), [3, 4])
@@ -121,7 +121,7 @@ test("nested type aliases disappear without empty lines in runtime blocks", () =
     return null
   })
   assert.equal(
-    emitProgram(program),
+    emitJs(program),
     "function sum() {\n  let total = 0;\n  for (const item of [1, 2]) {\n    if (true) {\n      total = total + item;\n    }\n  }\n  while (false) {}\n  return total;\n}",
   )
   assert.equal(run(program, "sum()"), 3)
@@ -135,13 +135,13 @@ test("alias-only programs and blocks erase without rendering type names or bodie
   const blockOnly = $.build(function*() {
     yield* $.if(true, function*() {
       yield* $.type("Alias", $.String)
-    }).pipe($.else(function*() {
+    }).else(function*() {
       yield* $.type("Other", $.Number)
-    }))
+    })
     return null
   })
-  assert.equal(emitProgram(aliasOnly), "")
-  assert.equal(emitProgram(blockOnly), "if (true) {} else {}")
+  assert.equal(emitJs(aliasOnly), "")
+  assert.equal(emitJs(blockOnly), "if (true) {} else {}")
   assert.equal(run(blockOnly, "1"), 1)
 })
 
@@ -152,8 +152,8 @@ test("JavaScript does not render erased parameter, return, annotation, or argume
     yield* $.const("value", 1, erased)
     const fn = yield* $.fn("identity", {
       typeParams: [T],
-      params: [$.param("input", T)],
-      returns: T,
+      params: ({ T }) => [$.param("input", T)],
+      returns: ({ T }) => T,
       body: function*({ input }) {
         return input
       },
@@ -174,27 +174,27 @@ test("JavaScript does not render erased parameter, return, annotation, or argume
   assert.deepEqual(run(program, "[value, result, typed(3)]"), [1, 2, 3])
 })
 
-test("namespace FFI imports execute in emitted ESM", async () => {
-  const path = $.hostImport<{ basename: (path: string) => string }>("node:path", "path")
+test("namespace imports execute in emitted ESM", async () => {
+  const path = $.external<{ basename: (path: string) => string }>("path", { from: "node:path" })
   const program = $.build(function*() {
     yield* $.const("result", $.call($.prop(path, "basename"), "/tmp/example.txt"))
     return null
   })
-  const source = emitProgram(program)
+  const source = emitJs(program)
   assert.equal(source, "import * as path from \"node:path\";\nconst result = path.basename(\"/tmp/example.txt\");")
   const module = await import(`data:text/javascript,${encodeURIComponent(`${source}\nexport { result };`)}`)
   assert.equal(module.result, "example.txt")
 })
 
-test("FFI imports retain collision diagnostics and freshen local bindings", () => {
-  const first = $.hostImport<{ value: number }>("first-module", "shared")
-  const second = $.hostImport<{ value: number }>("second-module", "shared")
+test("external imports retain collision diagnostics and freshen local bindings", () => {
+  const first = $.external<{ value: number }>("shared", { from: "first-module" })
+  const second = $.external<{ value: number }>("shared", { from: "second-module" })
   const collision = $.build(function*() {
     yield* $.do($.prop(first, "value"))
     yield* $.do($.prop(second, "value"))
     return null
   })
-  assert.throws(() => emitProgram(collision), /import local "shared" refers to both "first-module" and "second-module"/)
+  assert.throws(() => emitJs(collision), /import local "shared" refers to both "first-module" and "second-module"/)
 
   const renamed = $.build(function*() {
     const local = yield* $.const("shared", 2, $.Number)
@@ -202,7 +202,7 @@ test("FFI imports retain collision diagnostics and freshen local bindings", () =
     return null
   })
   assert.equal(
-    emitProgram(renamed),
+    emitJs(renamed),
     "import * as shared from \"first-module\";\nconst shared_2 = 2;\nconst result = shared_2 + shared.value;",
   )
 })

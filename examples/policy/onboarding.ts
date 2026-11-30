@@ -31,16 +31,13 @@ const policy = Policy.gen(function*() {
     yield* depot.when(Expr.not(certified), function*() {
       yield* depot.require("forklift-certification")
     })
-  }).pipe(
-    depot.elseWhen(Expr.eq(job, "driver"), function*() {
-      yield* depot.when(Expr.not(licensed), function*() {
-        yield* depot.require("cdl")
-      })
-    }),
-    depot.otherwise(function*() {
-      yield* depot.require("general-orientation")
-    }),
-  )
+  }).elseIf(Expr.eq(job, "driver"), function*() {
+    yield* depot.when(Expr.not(licensed), function*() {
+      yield* depot.require("cdl")
+    })
+  }).else(function*() {
+    yield* depot.require("general-orientation")
+  })
 })
 
 // 3. Serialize it, then read it back. The vocabulary rejects names the company never defined.

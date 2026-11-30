@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
+import type { BuiltFunction } from "ts-macros/ir"
 import { cases } from "./exactness.ts"
 import { assertType, expectTypeOf } from "./typing.ts"
 import type { Equal } from "./typing.ts"
@@ -14,7 +15,7 @@ test("array reads include undefined without weakening array writes", () => {
     const xs = yield* $.const("xs", [1])
     yield* $.assign($.index(xs, 0), 2)
     // @ts-expect-error the read's undefined alternative is not a valid array element write
-    $.assign($.index(xs, 0), $.hostValue<undefined>("undefined"))
+    $.assign($.index(xs, 0), $.undefined)
     return xs
   })
 })
@@ -25,20 +26,33 @@ test("tuple reads keep known positions and include undefined for dynamic positio
     const first = $.index(tuple, 0)
     expectTypeOf<$.Denotes<typeof first>>().toEqualTypeOf<number>()
     assert.equal(first.type, $.Number)
-    const dynamic = $.index(tuple, $.hostValue<number>("indexValue"))
+    const dynamic = $.index(tuple, $.external("indexValue", $.Number))
     expectTypeOf<$.Denotes<typeof dynamic>>().toEqualTypeOf<number | string | undefined>()
     assert.deepEqual(dynamic.type, $.Union($.Number, $.String, $.Undefined))
+    const opaque = $.index(tuple, $.external<0>("first"))
+    expectTypeOf<$.Denotes<typeof opaque>>().toEqualTypeOf<number>()
+    assert.equal(opaque.type, undefined)
     // @ts-expect-error known tuple indices remain range-checked
     $.index(tuple, 2)
     // @ts-expect-error a dynamic read's undefined does not weaken writes
-    $.assign(dynamic, $.hostValue<undefined>("undefined"))
+    $.assign(dynamic, $.undefined)
     return tuple
   })
 })
 
+test("length retains a tuple's exact size and narrows with concrete metadata", () => {
+  const tuple = $.external("pair", $.Tuple($.Number, $.String))
+  const pairSize = $.prop(tuple, "length")
+  expectTypeOf<$.Denotes<typeof pairSize>>().toEqualTypeOf<2>()
+  assert.equal(pairSize.type.value, 2)
+  const items = $.external("items", $.ReadonlyArray($.Number))
+  assert.equal($.isTypeof($.prop(items, "length"), "number").type, $.Number)
+  assert.equal($.prop("text", "length").type, $.Number)
+})
+
 test("tuple reads and writes use the index's declared literal type", () => {
   assertType<Equal<$.Denotes<typeof cases.tupleBoundIndex.program.result>, (tuple: [number, string]) => number>>()
-  const declaration = cases.tupleBoundIndex.program.statements[0] as $.BuiltFunction
+  const declaration = cases.tupleBoundIndex.program.statements[0] as BuiltFunction
   assert.equal(declaration.type?.return, $.Number)
   $.build(function*() {
     const tuple = yield* $.let("tuple", $.Tuple($.Number, $.String))
@@ -51,6 +65,6 @@ test("tuple reads and writes use the index's declared literal type", () => {
     $.index(tuple, outside)
     return tuple
   })
-  const union = cases.tupleUnionIndex.program.statements[0] as $.BuiltFunction
+  const union = cases.tupleUnionIndex.program.statements[0] as BuiltFunction
   assert.deepEqual(union.type?.return, $.Union($.Number, $.String))
 })

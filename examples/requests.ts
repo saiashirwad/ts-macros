@@ -1,5 +1,5 @@
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
 export const program = $.build(function*() {
   const Result = yield* $.type("Result", {
@@ -13,12 +13,12 @@ export const program = $.build(function*() {
 
   const Unwrap = yield* $.type("Unwrap", {
     params: [$.TypeParam("T")],
-    body: ({ T }) => $.Conditional(T, $.Promise($.Infer("U")), $.TypeParam("U"), T),
+    body: ({ T }) => $.Conditional(T, $.Promise($.Infer("U")), ({ U }) => U, T),
   })
 
   const Fields = yield* $.type("Fields", {
     params: [$.TypeParam("T")],
-    body: ({ T }) => $.Mapped("K", T, $.Object({ raw: $.IndexedAccess(T, $.TypeParam("K")) })),
+    body: ({ T }) => $.Mapped("K", T, (K) => $.Object({ raw: $.IndexedAccess(T, K) })),
   })
 
   const At = yield* $.type("At", {
@@ -44,14 +44,11 @@ export const program = $.build(function*() {
   const Parsed = yield* $.type("Parsed", $.Apply(Result, [UserFields, $.Number]))
   const Settled = yield* $.type("Settled", $.Apply(Unwrap, [$.Promise(Parsed)]))
 
-  const Selected = $.TypeParam("T", UserFields)
   const select = yield* $.fn("select", {
-    typeParams: [Selected],
-    params: [$.param("fields", Selected)],
-    returns: Selected,
-    body: function*({ fields }) {
-      return fields
-    },
+    typeParams: [$.TypeParam("T", UserFields)],
+    params: ({ T }) => [$.param("fields", T)],
+    returns: ({ T }) => T,
+    body: ({ fields }) => fields,
   })
 
   const parse = yield* $.fn("parse", {
@@ -76,16 +73,14 @@ export const program = $.build(function*() {
     returns: $.String,
     body: function*({ fields, route }) {
       const id = yield* $.const("id", $.prop($.prop(fields, "id"), "raw"), Id)
-      return $.template(["", " ", ""], route, id)
+      return $.template`${route} ${id}`
     },
   })
 
   const settle = yield* $.fn("settle", {
     params: [$.param("raw", $.String), $.param("limit", $.Number)],
     returns: Settled,
-    body: function*({ raw, limit }) {
-      return $.call(parse, raw, limit)
-    },
+    body: ({ raw, limit }) => $.call(parse, raw, limit),
   })
 
   const user = yield* $.const("user", {
@@ -122,4 +117,4 @@ export const typeChecks = (chosen: Chosen, line: Line, outcome: Outcome): void =
   const _stillWrapped: Promise<ParsedValue> = outcome
 }
 
-console.log(emitProgram(program))
+console.log(emitTs(program))

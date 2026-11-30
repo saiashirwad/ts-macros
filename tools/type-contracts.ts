@@ -17,7 +17,7 @@ const seeds: MutationSeed[] = [
     ["any", "never"].map((type) => ({
       id: `${name}-${type}`,
       original: `$.const("saved${name}", ${name === "Id" ? "id" : "tree"})`,
-      replacement: `$.const("saved${name}", $.hostValue<${type}>("input"))`,
+      replacement: `$.const("saved${name}", $.external<${type}>("input"))`,
       diagnostics: [{ location: `assertType<Equal<$.Denotes<typeof saved${name}>, ${name}>>()`, code: 2344 }],
     }))
   ),

@@ -1,4 +1,5 @@
-import type * as $ from "../../../src/index.ts"
+import type * as $ from "ts-macros"
+import type { Statement } from "ts-macros/ir"
 import { asExpr, hostCall } from "./ast.ts"
 import { operators } from "./evaluate.ts"
 import type { Json, Policy, Task, Worker } from "./policy.ts"
@@ -107,7 +108,7 @@ export const fireWindows = (policy: Policy, worker: Worker): Fire[] => {
     return left.and(right)
   }
 
-  const run = (statements: ReadonlyArray<$.Statement<"built">>): void => {
+  const run = (statements: ReadonlyArray<Statement<"built">>): void => {
     for (const statement of statements) {
       if (statement.kind === "const-declaration") scope.set(statement.id, statement.expr ? expr(statement.expr) : null)
       else if (statement.kind === "expr-statement") expr(statement.expr)

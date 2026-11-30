@@ -1,7 +1,8 @@
-import { type Block, type Body, type LoopBody, materializeVoid } from "./block.ts"
+import { type Block, type Body, drain, type LoopBody, materializeVoid } from "./block.ts"
 import type { BindingDeclaration, FunctionDeclaration, TypeDeclaration } from "./declaration.ts"
 import * as Decl from "./declaration.ts"
 import {
+  type AnyExpr,
   type CheckBoolean,
   type CheckContextual,
   type CheckLiftable,
@@ -18,9 +19,10 @@ import {
   type Value,
 } from "./expr.ts"
 import { type CheckComplement, type Complement, type Guard, initializeAlias } from "./guard.ts"
-import { type BindingId, Builder, freshBindingId, makeStatement, type ValueBinding, type Yieldable } from "./node.ts"
+import { type BindingId, freshBindingId, makeStatement, type ValueBinding, type Yieldable } from "./node.ts"
 import type { Equal, Type } from "./types/index.ts"
-import { type ElementOf, elementType, isFresh } from "./typing.ts"
+import { type ElementMetadata, type ElementOf, elementType, isFresh } from "./typing.ts"
+import { walk } from "./walk.ts"
 
 /**
  * Whether the functions in a statement tree have run. A function declaration
@@ -148,157 +150,186 @@ export interface IfStatement<P extends Phase = Phase> extends Yieldable {
   readonly else?: Block<Statement<P>> | undefined
 }
 
-type BindingBody = (binding: Ref<any, false>) => Generator<Statement, void, unknown>
+type Narrowed<A> = Ref<A, false> & { readonly type: Type<A> }
+type BindingBody<A = any> = (binding: Narrowed<A>) => Generator<Statement, void, unknown>
+type GeneratorYield<B> = B extends (...args: any[]) => Generator<infer Y, any, any> ? Y : never
+type GuardedValue<G> = G extends Guard<infer A> ? A : never
+type ElseArgs<G> =
+    G extends Guard<any> ?
+      CheckComplement<G> extends readonly [] ? [rest: Narrowed<Complement<G>>]
+    : []
+  : []
 
 interface ConditionClause {
-  readonly condition: Expr<any>
+  readonly condition: Expr<boolean>
   readonly body: Body<void, Statement>
 }
 
-/** a leading clause that tests a guard and binds its narrowed subject */
 interface NarrowClause {
   readonly guard: Guard<any>
   readonly body: BindingBody
   readonly nameHint: string
 }
 
-/** `if`, any `else if`s, and an optional `else`, possibly led by a guard clause */
-interface ChainSpec {
-  readonly kind: "chain"
-  readonly narrow?: NarrowClause | undefined
-  readonly clauses: ReadonlyArray<ConditionClause>
-  readonly else?: Body<void, Statement> | undefined
+type Clause = ConditionClause | NarrowClause
+
+interface ElseClause {
+  readonly body: (...args: any[]) => Generator<Statement, void, unknown>
+  readonly nameHint: string
 }
-
-/** a guard clause whose `else` binds the subject at the guard's exact complement */
-interface ComplementSpec {
-  readonly kind: "complement"
-  readonly narrow: NarrowClause
-  readonly complement: Type<any>
-  readonly else: BindingBody
-  readonly elseNameHint: string
-}
-
-type IfSpec = ChainSpec | ComplementSpec
-
-export class IfBuilder<Yields = never, Closed extends boolean = false> extends Builder {
-  declare readonly closed: Closed
-  /** makes the yielded statement set invariant so loop-only branches cannot escape their loop */
-  declare readonly exactly: (yields: Yields) => Yields
-  readonly spec: Closed extends true ? IfSpec : ChainSpec
-
-  constructor(spec: Closed extends true ? IfSpec : ChainSpec) {
-    super()
-    this.spec = spec
-  }
-
-  *[Symbol.iterator](): Generator<BindingDeclaration | IfStatement | Yields, void, unknown> {
-    const spec: IfSpec = this.spec
-    const clauses: ConditionClause[] = []
-    let otherwise = spec.kind === "chain" ? spec.else : undefined
-    if (spec.narrow !== undefined) {
-      const { guard, body, nameHint } = spec.narrow
-      const { subject, condition } = yield* saveSubject(guard)
-      clauses.push({
-        condition,
-        body: function*() {
-          yield* body(yield* alias(nameHint, guard.initialize?.(subject) ?? subject, guard.type))
-        },
-      })
-      if (spec.kind === "complement") {
-        const { complement, else: rest, elseNameHint } = spec
-        otherwise = function*() {
-          yield* rest(yield* alias(elseNameHint, initializeAlias(complement, subject), complement))
-        }
-      }
-    }
-    if (spec.kind === "chain") clauses.push(...spec.clauses)
-    const statement: IfStatement = makeStatement({
-      kind: "if",
-      clauses: clauses.map(({ condition, body }) => ({ condition, body: materializeVoid(body) })),
-      else: otherwise === undefined ? undefined : materializeVoid(otherwise),
-    })
-    yield statement
-  }
-}
-
-const if_ = <const C, const B extends Body<void, Statement>>(
-  condition: C,
-  body: B,
-  ..._check: [...CheckLiftable<C>, ...CheckBoolean<C>]
-): IfBuilder<GeneratorYield<B>> => new IfBuilder({ kind: "chain", clauses: [{ condition: lift(condition as never) as Expr<boolean>, body }] })
-
-type GeneratorYield<B> = B extends (...args: any[]) => Generator<infer Y, any, any> ? Y : never
 
 const subjectHint = (guard: Guard<any>): string => guard.subject.kind === "ref" ? (guard.subject as Ref<any>).nameHint : "narrowed"
 
-function* saveSubject(guard: Guard<any>): Generator<BindingDeclaration, { readonly subject: Expr<any>; readonly condition: Expr<any> }, unknown> {
-  if (guard.subject.kind === "ref") return { subject: guard.subject, condition: guard.condition }
-  const subject = yield* (isFresh(guard.subject) ? Decl.const("subject", guard.subject, guard.subject.type!) : Decl.const("subject", guard.subject))
-  return { subject, condition: guard.test(subject) }
+function* saveSubject(guard: Guard<any>, preserveType = false): Generator<BindingDeclaration, Expr<any>, unknown> {
+  if (preserveType) return yield* Decl.const("subject", initializeAlias(guard.subject.type, guard.subject, true))
+  if (guard.subject.kind === "ref") return guard.subject
+  return yield* (isFresh(guard.subject) ? Decl.const("subject", guard.subject, guard.subject.type) : Decl.const("subject", guard.subject))
 }
 
-function* alias<A>(nameHint: string, expr: Expr<any>, type: Type<A>): Generator<BindingDeclaration, Ref<A, false>, unknown> {
+function* alias<A>(nameHint: string, subject: Expr<any>, type: Type<A>, preserveType = false): Generator<BindingDeclaration, Narrowed<A>, unknown> {
   const id = freshBindingId()
+  const expr = initializeAlias(type, subject, preserveType)
   yield makeStatement<BindingDeclaration>({ kind: "const-declaration", id, nameHint, expr, annotation: type, type })
-  return ref(id, nameHint, type, false, false)
+  return ref(id, nameHint, type, false, false) as Narrowed<A>
 }
 
-/** Only the first guarded clause exposes a complement; ordinary elseIf drops this capability. */
-export class GuardedIfBuilder<G extends Guard<any>, Yields = never, Closed extends boolean = false> extends IfBuilder<Yields, Closed> {
-  declare readonly guarded: G
-  readonly narrow: NarrowClause
+const referencedBindings = (expression: Expr<any>): BindingId[] => {
+  const ids: BindingId[] = []
+  walk(expression as AnyExpr, (node) => {
+    if (node.kind === "ref") ids.push(node.id)
+  })
+  return ids
+}
 
-  constructor(narrow: NarrowClause) {
-    super({ kind: "chain", narrow, clauses: [] })
-    this.narrow = narrow
+const materializeElse = (otherwise: ElseClause, guard?: Guard<any>, subject?: Expr<any>): Block => {
+  const type = guard?.complement
+  if (subject === undefined || type === undefined) return materializeVoid(otherwise.body)
+
+  // A callback can accept its alias via default or rest parameters, both of which have length zero.
+  // Keep the declaration when a pending function may close over it.
+  const { statements, result: binding } = drain(() => alias(otherwise.nameHint, subject, type, true))
+  const body = materializeVoid(() => otherwise.body(binding))
+  let used = false
+  walk(body, (node) => {
+    if ((node.kind === "ref" && node.id === binding.id) || (node.kind === "function-declaration" && node.phase === "pending")) used = true
+  })
+  if (used) body.statements.unshift(...statements)
+  return body
+}
+
+function* materializeIf(
+  clauses: readonly Clause[],
+  otherwise?: ElseClause,
+  tested = new Set<BindingId>(),
+): Generator<BindingDeclaration | IfStatement, void, unknown> {
+  const built: IfClause[] = []
+  let last: { guard: Guard<any>; subject: Expr<any> } | undefined
+  let rest: Block | undefined
+  for (const [index, clause] of clauses.entries()) {
+    if ("guard" in clause) {
+      const { guard, body, nameHint } = clause
+      // A prior test can narrow the same binding, even when it was a plain boolean condition.
+      const preserveType = referencedBindings(guard.subject).some((id) => tested.has(id))
+      if (index > 0 && (guard.subject.kind !== "ref" || preserveType)) {
+        rest = materializeVoid(() => materializeIf(clauses.slice(index), otherwise, tested))
+        break
+      }
+      const subject = yield* saveSubject(guard, preserveType)
+      last = { guard, subject }
+      built.push({
+        condition: guard.test(subject),
+        body: materializeVoid(function*() {
+          yield* body(yield* alias(nameHint, subject, guard.type))
+        }),
+      })
+    } else {
+      last = undefined
+      built.push({ condition: clause.condition, body: materializeVoid(clause.body) })
+    }
+    for (const id of referencedBindings(built[index]!.condition)) tested.add(id)
+  }
+  if (rest === undefined && otherwise !== undefined) rest = materializeElse(otherwise, last?.guard, last?.subject)
+  const statement: IfStatement = makeStatement({ kind: "if", clauses: built, else: rest })
+  yield statement
+}
+
+const clauseOf = (condition: Expr<boolean> | boolean | Guard<any>, body: BindingBody, nameHint?: string): Clause =>
+  typeof condition === "object" && "subject" in condition
+    ? { guard: condition, body, nameHint: nameHint ?? subjectHint(condition) }
+    : { condition: lift(condition), body: body as Body<void, Statement> }
+
+export class IfBuilder<Yields = never, G extends Guard<any> | undefined = undefined, Closed extends boolean = false> {
+  declare readonly closed: Closed
+  /** makes the yielded statement set invariant so loop-only branches cannot escape their loop */
+  declare readonly exactly: (yields: Yields) => Yields
+  private readonly clauses: readonly Clause[]
+  private readonly otherwise: ElseClause | undefined
+
+  constructor(clauses: readonly Clause[], otherwise?: ElseClause) {
+    this.clauses = clauses
+    this.otherwise = otherwise
   }
 
-  elseGuard<const B extends (rest: Ref<Complement<G>, false>) => Generator<Statement, void, unknown>>(
-    this: GuardedIfBuilder<G, Yields, false>,
+  elseIf<const Next extends Guard<any>, const B extends BindingBody<GuardedValue<Next>>>(
+    this: IfBuilder<Yields, G, false>,
+    guard: Next,
     body: B,
-    nameHint: string = "rest",
-    ..._check: CheckComplement<G>
-  ): IfBuilder<Yields | GeneratorYield<B>, true> {
-    const { guard } = this.narrow
-    if (!("complement" in guard)) throw new Error("elseGuard needs an exact guard complement")
-    return new IfBuilder<Yields | GeneratorYield<B>, true>({
-      kind: "complement",
-      narrow: this.narrow,
-      complement: (guard as Guard<any> & { readonly complement: Type<any> }).complement,
-      else: body as BindingBody,
-      elseNameHint: nameHint,
-    })
+    nameHint?: string,
+  ): IfBuilder<Yields | GeneratorYield<B>, Next>
+  elseIf<const C, const B extends Body<void, Statement>>(
+    this: IfBuilder<Yields, G, false>,
+    condition: C,
+    body: B,
+    ...check: [...CheckLiftable<C>, ...CheckBoolean<C>]
+  ): IfBuilder<Yields | GeneratorYield<B>>
+  elseIf(condition: Expr<boolean> | boolean | Guard<any>, body: BindingBody, nameHint?: string): any {
+    return new IfBuilder([...this.clauses, clauseOf(condition, body, nameHint)])
+  }
+
+  else<const B extends (...args: ElseArgs<G>) => Generator<Statement, void, unknown>>(
+    this: IfBuilder<Yields, G, false>,
+    body: B,
+    ...nameHint: ElseArgs<G> extends [] ? [] : [nameHint?: string]
+  ): IfBuilder<Yields | GeneratorYield<B>, undefined, true> {
+    return new IfBuilder(this.clauses, { body, nameHint: nameHint[0] ?? "rest" })
+  }
+
+  *[Symbol.iterator](): Generator<BindingDeclaration | IfStatement | Yields, void, unknown> {
+    yield* materializeIf(this.clauses, this.otherwise)
   }
 }
 
-/** tests a guard and passes a fresh, annotated `const` to its successful branch */
-export const ifGuard = <
-  const G extends Guard<any>,
-  const B extends (narrowed: Ref<G extends Guard<infer Out> ? Out : never, false>) => Generator<Statement, void, unknown>,
->(
+function if_<const G extends Guard<any>, const B extends BindingBody<GuardedValue<G>>>(
   guard: G,
   body: B,
-  nameHint: string = subjectHint(guard),
-): GuardedIfBuilder<G, GeneratorYield<B>> => new GuardedIfBuilder({ guard, body: body as BindingBody, nameHint })
+  nameHint?: string,
+): IfBuilder<GeneratorYield<B>, G>
+function if_<const C, const B extends Body<void, Statement>>(
+  condition: C,
+  body: B,
+  ...check: [...CheckLiftable<C>, ...CheckBoolean<C>]
+): IfBuilder<GeneratorYield<B>>
+function if_(condition: Expr<boolean> | boolean | Guard<any>, body: BindingBody, nameHint?: string): any {
+  return new IfBuilder([clauseOf(condition, body, nameHint)])
+}
 
 /** A guard clause exposes its failure body's yields just like an if builder. */
-export class GuardBuilder<Out, Yields = never> extends Builder {
+export class GuardBuilder<Out, Yields = never> {
   declare readonly exactly: (yields: Yields) => Yields
   readonly value: Guard<Out>
   readonly failure: Body<void, Statement>
   readonly nameHint: string
 
   constructor(value: Guard<Out>, failure: Body<void, Statement>, nameHint: string) {
-    super()
     this.value = value
     this.failure = failure
     this.nameHint = nameHint
   }
 
-  *[Symbol.iterator](): Generator<BindingDeclaration | IfStatement | Yields, Ref<Out, false>, unknown> {
+  *[Symbol.iterator](): Generator<BindingDeclaration | IfStatement | Yields, Narrowed<Out>, unknown> {
     const value = this.value
-    const { subject, condition } = yield* saveSubject(value)
+    const subject = yield* saveSubject(value)
+    const condition = value.test(subject)
     const body = materializeVoid(this.failure)
     const last = body.statements.at(-1)?.kind
     if (last !== "return" && last !== "throw" && last !== "break" && last !== "continue") {
@@ -306,7 +337,7 @@ export class GuardBuilder<Out, Yields = never> extends Builder {
     }
     const statement: IfStatement = makeStatement({ kind: "if", clauses: [{ condition: not(condition), body }] })
     yield statement
-    return yield* alias(this.nameHint, value.initialize?.(subject) ?? subject, value.type)
+    return yield* alias(this.nameHint, subject, value.type)
   }
 }
 
@@ -316,20 +347,6 @@ export const guard = <Out, const B extends Body<void, Statement>>(
   failure: B,
   nameHint: string = subjectHint(value),
 ): GuardBuilder<Out, GeneratorYield<B>> => new GuardBuilder(value, failure, nameHint)
-
-export const elseIf = <const C, const B extends Body<void, Statement>>(
-  condition: C,
-  body: B,
-  ..._check: [...CheckLiftable<C>, ...CheckBoolean<C>]
-) =>
-<Y>(builder: IfBuilder<Y, false>): IfBuilder<Y | GeneratorYield<B>, false> =>
-  new IfBuilder({
-    ...builder.spec,
-    clauses: [...builder.spec.clauses, { condition: lift(condition as never) as Expr<boolean>, body }],
-  })
-
-const else_ = <const B extends Body<void, Statement>>(body: B) => <Y>(builder: IfBuilder<Y, false>): IfBuilder<Y | GeneratorYield<B>, true> =>
-  new IfBuilder({ ...builder.spec, else: body })
 
 export interface WhileStatement<P extends Phase = Phase> extends Yieldable {
   readonly kind: "while"
@@ -342,13 +359,12 @@ interface WhileSpec {
   readonly body: LoopBody<void>
 }
 
-export class WhileBuilder<Yields = never> extends Builder {
+export class WhileBuilder<Yields = never> {
   /** a loop exposes only nested returns to its enclosing body */
   declare readonly yields: Yields
   readonly spec: WhileSpec
 
   constructor(spec: WhileSpec) {
-    super()
     this.spec = spec
   }
 
@@ -383,13 +399,12 @@ interface ForOfSpec {
   readonly body: (item: Ref<any, false>) => Generator<Statement, void, unknown>
 }
 
-export class ForOfBuilder<Yields = never> extends Builder {
+export class ForOfBuilder<Yields = never> {
   /** a loop exposes only nested returns to its enclosing body */
   declare readonly yields: Yields
   readonly spec: ForOfSpec
 
   constructor(spec: ForOfSpec) {
-    super()
     this.spec = spec
   }
 
@@ -413,12 +428,14 @@ type CheckIterable<It> = Value<It> extends readonly unknown[] | string ? CheckLi
 export const forOf = <
   const Name extends string,
   const It,
-  const B extends (item: Ref<ElementOf<Value<It>>, false>) => Generator<Statement, void, unknown>,
+  const B extends (
+    item: Ref<ElementOf<Value<It>>, false> & { readonly type: ElementMetadata<Extract<Lift<It>, Expr<any>>["type"]> },
+  ) => Generator<Statement, void, unknown>,
 >(
   nameHint: Name,
   iterable: It,
   body: B,
   ..._check: CheckIterable<It>
-): ForOfBuilder<PhantomReturns<B>> => new ForOfBuilder({ nameHint, iterable: lift(iterable as never), body: body as ForOfSpec["body"] })
+): ForOfBuilder<PhantomReturns<B>> => new ForOfBuilder({ nameHint, iterable: lift(iterable as never), body: body as unknown as ForOfSpec["body"] })
 
-export { break_ as break, continue_ as continue, do_ as do, else_ as else, if_ as if, return_ as return, throw_ as throw, while_ as while }
+export { break_ as break, continue_ as continue, do_ as do, if_ as if, return_ as return, throw_ as throw, while_ as while }

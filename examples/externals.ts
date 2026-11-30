@@ -1,9 +1,9 @@
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
-const console_ = $.hostValue<Console>("console")
-const json = $.hostValue<JSON>("JSON")
-const math = $.hostValue<Math>("Math")
+const console_ = $.external<Console>("console")
+const json = $.external<JSON>("JSON")
+const math = $.external<Math>("Math")
 const log = $.prop(console_, "log")
 const parse = $.prop(json, "parse")
 const stringify = $.prop(json, "stringify")
@@ -33,7 +33,7 @@ export const program = $.build(function*() {
 
   const best = yield* $.const("best", $.call(max, score, 100))
 
-  const path = $.hostImport<typeof import("node:path")>("node:path", "path")
+  const path = $.external<typeof import("node:path")>("path", { from: "node:path" })
   const basename = $.prop(path, "basename")
   const file = yield* $.const("file", $.call(basename, "/tmp/scores.json"))
 
@@ -46,4 +46,4 @@ export const program = $.build(function*() {
   yield* $.do($.call(log, bestFile))
 })
 
-console.log(emitProgram(program))
+console.log(emitTs(program))

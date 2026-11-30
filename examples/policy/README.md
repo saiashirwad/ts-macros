@@ -7,7 +7,7 @@ Serializable policies written in TypeScript with `ts-macros`.
   - render it as sentences (`explain`)
   - generate inputs that cover every branch (`generateScenarios`)
   - solve the days a date rule fires (`fireWindows`)
-- A policy can nest conditions, use `otherwise`, reuse lookups and call helpers.
+- A policy can nest conditions, use `.else`, reuse lookups and call helpers.
 
 With `ts-macros` you write all of that in a type-safe DSL:
 
@@ -52,15 +52,12 @@ const policy = Policy.gen(function*() {
     yield* depot.when(Expr.not(certified), function*() {
       yield* depot.require("forklift-certification")
     })
-  }).pipe(
-    depot.elseWhen(Expr.eq(job, "cdl-driver"), function*() {
-      yield* depot.require("license-upload")
-      yield* depot.require("drug-screen")
-    }),
-    depot.otherwise(function*() {
-      yield* depot.require("general-orientation")
-    }),
-  )
+  }).elseIf(Expr.eq(job, "cdl-driver"), function*() {
+    yield* depot.require("license-upload")
+    yield* depot.require("drug-screen")
+  }).else(function*() {
+    yield* depot.require("general-orientation")
+  })
 })
 ```
 

@@ -1,4 +1,6 @@
+import type { AnyParam, CheckParams, Param, PlainParams } from "../expr.ts"
 import { type Checked, isType, makeType, type ValueBinding } from "../node.ts"
+import { freeTypeParams, typeChildren } from "../walk.ts"
 import type {
   Applied,
   ArgTypes,
@@ -143,7 +145,7 @@ export interface Field<F extends Type<any> = Type<any>, IsReadonly extends boole
 
 type FieldValue = Type<any> | Field
 
-interface Fields {
+export interface Fields {
   [key: string]: FieldValue
 }
 
@@ -228,40 +230,38 @@ type CheckRestConstraint<Constraint> =
   : Constraint extends readonly unknown[] ? []
   : ["function rest type must be an array or tuple", Constraint]
 
-type RestDenotation<Rest extends Type<any>> = TypeDenotes<Rest> extends readonly unknown[] ? TypeDenotes<Rest> : never
-
-type FnParams<Params extends Type<any>[], Rest> = [Rest] extends [Type<any>] ? [...ArgTypes<Params>, ...RestDenotation<Rest>] : ArgTypes<Params>
-
-type CheckFunctionRest<Rest extends Type<any> | undefined> =
+export type CheckFunctionRest<Rest extends Type<any>> =
     [Rest] extends [TypeParam<any, infer Extends, any>] ? CheckRestConstraint<TypeDenotes<Extends>>
-  : [Rest] extends [Type<any>] ?
-      IsAny<TypeDenotes<Rest>> extends true ? []
-    : TypeDenotes<Rest> extends readonly unknown[] ? []
-    : ["function rest type must be an array or tuple", TypeDenotes<Rest>]
-  : []
+  : IsAny<TypeDenotes<Rest>> extends true ? []
+  : [TypeDenotes<Rest>] extends [readonly unknown[]] ? []
+  : ["function rest type must be an array or tuple", TypeDenotes<Rest>]
 
-export interface Function<
-  Params extends Type<any>[] = Type<any>[],
-  Return extends Type<any> = Type<any>,
-  Rest extends Type<any> | undefined = Type<any> | undefined,
-> extends Type<(...args: FnParams<Params, Rest>) => TypeDenotes<Return>> {
+type FunctionParam = Type<any> | AnyParam
+
+type NamedParams<Params extends FunctionParam[]> = {
+  [K in keyof Params]: Params[K] extends AnyParam ? Params[K] : Params[K] extends Type<infer A> ? Param<`arg${K & string}`, A> : never
+}
+
+/** Unnamed required parameters are spelled arg0, arg1, ... */
+export const functionParam = (value: FunctionParam, index: number) =>
+  "form" in value ? value : { nameHint: `arg${index}`, form: "required" as const, type: value }
+
+type FunctionArgs<Params extends FunctionParam[]> = Params extends Type<any>[] ? ArgTypes<Params> : PlainParams<NamedParams<Params>>
+
+type CheckFunctionParams<Params extends FunctionParam[]> = [Params] extends [Type<any>[]] ? [] : CheckParams<NamedParams<Params>>
+
+export interface Function<Params extends FunctionParam[] = FunctionParam[], Return extends Type<any> = Type<any>>
+  extends Type<(...args: FunctionArgs<Params>) => TypeDenotes<Return>>
+{
   readonly kind: "function"
   readonly params: Params
   readonly return: Return
-
-  readonly rest?: Rest | undefined
 }
 
-export const Function = <
-  const Params extends Type<any>[],
-  const Return extends Type<any>,
-  const Rest extends Type<any> | undefined = undefined,
->(
-  params: Params,
+export const Function = <const Params extends FunctionParam[], const Return extends Type<any>>(
+  params: Params & Checked<CheckFunctionParams<Params>>,
   returnType: Return,
-  rest?: Rest,
-  ..._check: CheckFunctionRest<Rest>
-): Function<Params, Return, Rest> => makeType({ kind: "function", params, return: returnType, rest })
+): Function<Params, Return> => makeType({ kind: "function", params, return: returnType })
 
 export interface IndexedAccess<O extends Type<any> = Type<any>, K extends Type<any> = Type<any>>
   extends Type<IndexDenote<TypeDenotes<O>, TypeDenotes<K>>>
@@ -286,7 +286,7 @@ export interface Conditional<
   Pattern extends Type<any> = Type<any>,
   Then extends Type<any> = Type<any>,
   Else extends Type<any> = Type<any>,
-> extends Type<CondDenote<TypeDenotes<Check>, TypeDenotes<Pattern>, TypeDenotes<Then>, TypeDenotes<Else>>> {
+> extends Type<CondDenote<TypeDenotes<Check>, TypeDenotes<Pattern>, TypeDenotes<Then>, TypeDenotes<Else>, PatternNames<Pattern>>> {
   readonly kind: "conditional"
   readonly check: Check
   readonly extends: Pattern
@@ -309,6 +309,47 @@ export const Logical = <const Op extends "and" | "or", const L extends Type<any>
   right: R,
 ): Logical<Op, L, R> => makeType({ kind: "logical", op, left, right })
 
+type PatternNames<P> =
+    IsAny<P> extends true ? never
+  : P extends { readonly kind: "infer-var"; readonly name: infer Name extends string } ? Name
+  : P extends { readonly kind: "conditional" } ? never
+  : P extends { readonly fields: infer F } ? PatternNames<F[keyof F]>
+  : P extends { readonly type: infer T } ? PatternNames<T>
+  : P extends readonly (infer T)[] ? PatternNames<T>
+  : P extends Type<any> ? PatternNames<
+    P[
+      Extract<
+        keyof P,
+        "members" | "items" | "element" | "params" | "return" | "args" | "source" | "body" | "key" | "object" | "operand" | "exprs" | "left" | "right"
+      >
+    ]
+  >
+  : never
+
+type InferredParams<P> = { readonly [Name in PatternNames<P>]: TypeParam<Name> }
+
+/** Only infer declarations in this pattern contribute names to its true branch. */
+export const inferredParams = (pattern: Type<any>): AnyTypeParams => {
+  const params = new Map<string, AnyTypeParam>()
+  const visit = (type: Type<any>): void => {
+    const node = type as AnyType
+    if (node.kind === "conditional" || node.kind === "param") return
+    if (node.kind === "infer-var") params.set(node.name, TypeParam(node.name))
+    else typeChildren(node).forEach(visit)
+  }
+  visit(pattern)
+  return [...params.values()]
+}
+
+const boundBody = <T extends Type<any>>(params: AnyTypeParams, body: T): T => {
+  if (params.length === 0) return body
+  for (const ref of freeTypeParams(body)) {
+    const bound = params.find((param) => param.name === ref.name)
+    if (bound !== undefined && bound !== ref) throw new Error(`type parameter "${ref.name}" is shadowed in this type body`)
+  }
+  return body
+}
+
 export const Conditional = <
   const C extends Type<any>,
   const P extends Type<any>,
@@ -317,11 +358,16 @@ export const Conditional = <
 >(
   check: C,
   pattern: P,
-  then: T,
+  then: ((params: InferredParams<P>) => T) | ([PatternNames<P>] extends [never] ? T : never),
   else_: E,
-): Conditional<C, P, T, E> => makeType({ kind: "conditional", check, extends: pattern, then, else: else_ })
+): Conditional<C, P, T, E> => {
+  const params = inferredParams(pattern)
+  const bindings = globalThis.Object.fromEntries(params.map((param) => [param.name, param]))
+  const body = typeof then === "function" ? boundBody(params, then(bindings as InferredParams<P>)) : then
+  return makeType({ kind: "conditional", check, extends: pattern, then: body, else: else_ })
+}
 
-/** `infer Name`, for use inside a conditional's pattern; the then-branch refers to it as `TypeParam(Name)` */
+/** `infer Name` binds Name in a conditional's true branch. */
 export interface Infer<Name extends string = string> extends Type<Inferred<Name>> {
   readonly kind: "infer-var"
   readonly name: Name
@@ -329,7 +375,7 @@ export interface Infer<Name extends string = string> extends Type<Inferred<Name>
 
 export const Infer = <const Name extends string>(name: Name): Infer<Name> => makeType({ kind: "infer-var", name })
 
-/** `{ [Key in keyof Source]: Body }`; refer to the key inside `body` with `TypeParam(key)` */
+/** `{ [Key in keyof Source]: Body }`; the body receives the mapped key. */
 export interface Mapped<K extends string = string, Source extends Type<any> = Type<any>, F extends Type<any> = Type<any>>
   extends Type<MappedDenote<TypeDenotes<Source>, TypeDenotes<F>, K>>
 {
@@ -342,8 +388,11 @@ export interface Mapped<K extends string = string, Source extends Type<any> = Ty
 export const Mapped = <const K extends string, const Source extends Type<any>, const F extends Type<any>>(
   key: K,
   source: Source,
-  body: F,
-): Mapped<K, Source, F> => makeType({ kind: "mapped", key, source, body })
+  body: (key: TypeParam<K>) => F,
+): Mapped<K, Source, F> => {
+  const param = TypeParam(key)
+  return makeType({ kind: "mapped", key, source, body: boundBody([param], body(param)) })
+}
 
 /** a reference to the identity of a declared type alias */
 export interface TypeRef<A = unknown> extends Type<A>, ValueBinding {
@@ -356,7 +405,7 @@ export const Apply = <Callee extends TypeRef<any>, const Args extends Type<any>[
   callee: Callee,
   args: Args,
   ..._check: [Applied<Callee, Args>] extends [ArityError<any, any> | ConstraintError<any, any, any>] ? [Applied<Callee, Args>] : []
-): TypeRef<Applied<Callee, Args>> => makeType({ kind: "type-ref", id: callee.id, nameHint: callee.nameHint, args })
+): TypeRef<Applied<Callee, Args>> & { readonly args: Args } => makeType({ kind: "type-ref", id: callee.id, nameHint: callee.nameHint, args })
 
 type PromiseRef = TypeRef<Fn<[TypeParam<"T">], Generic<"Promise", [Variable<"T">]>>>
 
@@ -371,10 +420,15 @@ export interface External<A = unknown> extends Type<A> {
   readonly args: Type<any>[]
 }
 
-export const External = <A = unknown>(name: string, ...args: Type<any>[]): External<A> => makeType({ kind: "external", name, args })
+export function External<A = unknown>(name: "Function"): External<A> & { readonly name: "Function"; readonly args: [] }
+export function External<A = unknown>(name: string, ...args: Type<any>[]): External<A>
+export function External<A>(name: string, ...args: Type<any>[]): External<A> {
+  return makeType({ kind: "external", name, args })
+}
 
 /** the host `Promise<A>`; like `Array`, but external, because a promise has no structure to spell */
-export const Promise = <const A extends Type<any>>(value: A): External<Applied<PromiseRef, [A]>> => External("Promise", value)
+export const Promise = <const A extends Type<any>>(value: A): External<Applied<PromiseRef, [A]>> & { readonly args: [A] } =>
+  makeType({ kind: "external", name: "Promise", args: [value] as [A] })
 
 /** every type node kind, so passes and emitters can switch exhaustively */
 export type AnyType =

@@ -1,5 +1,5 @@
-import * as $ from "../../src/index.ts"
-import { emitProgram } from "../../targets/js.ts"
+import * as $ from "ts-macros"
+import { emitJs } from "ts-macros/emit"
 import { type Issue, runtime, type SafeParse, ValidationError } from "./runtime.ts"
 import { type Infer, objectFields, type Schema } from "./schema.ts"
 
@@ -12,36 +12,35 @@ export interface Compiled<T> {
   toCode(): string
 }
 
-const helpers = $.hostValue<typeof runtime>("runtime")
-const undefinedValue = $.hostValue<undefined>("undefined")
-const number = $.hostValue<typeof Number>("Number")
-const array = $.hostValue<typeof Array>("Array")
+const helpers = $.external<typeof runtime>("runtime")
+const number = $.external<typeof Number>("Number")
+const array = $.external<typeof Array>("Array")
 const issueType = $.Object({ path: $.Array($.Union($.String, $.Number)), expected: $.String })
 type Path = readonly $.In<string | number>[]
 
 function* lower(
   node: Schema,
-  input: $.Expr<unknown>,
+  input: $.Expr<unknown, $.Type<unknown>>,
   path: Path,
   issues: $.Expr<Issue[]>,
 ): Generator<$.NonLoopStatement, $.Expr<unknown>, unknown> {
-  const output = yield* $.let("value", undefinedValue, $.Unknown)
+  const output = yield* $.let("value", $.undefined, $.Unknown)
 
   function* fail(expected: string) {
     yield* $.do($.call($.prop(issues, "push"), $.object({ path: $.array(...path), expected })))
   }
 
   function* scalar(valid: $.Expr<boolean>, expected: string, value: $.Expr<unknown> = input) {
-    yield* $.else(function*() {
-      yield* fail(expected)
-    })($.if(valid, function*() {
+    yield* $.if(valid, function*() {
       yield* $.assign(output, value)
-    }))
+    }).else(function*() {
+      yield* fail(expected)
+    })
   }
 
   function* guardedScalar<T>(guard: $.Guard<T>, constraint: (value: $.Expr<T>) => $.Expr<boolean>, expected: string, nameHint: string) {
     const ok = yield* $.let("ok", false)
-    yield* $.ifGuard(guard, function*(value) {
+    yield* $.if(guard, function*(value) {
       yield* $.assign(ok, constraint(value))
     }, nameHint)
     yield* scalar(ok, expected)
@@ -69,39 +68,39 @@ function* lower(
       break
     }
     case "boolean":
-      yield* $.ifGuard($.isTypeof(input, "boolean"), function*(boolean) {
+      yield* $.if($.isTypeof(input, "boolean"), function*(boolean) {
         yield* $.assign(output, boolean)
-      }, "boolean").pipe($.else(function*() {
+      }, "boolean").else(function*() {
         yield* fail("boolean")
-      }))
+      })
       break
     case "literal":
-      yield* scalar($.eq(input, node.value === null ? $.null() : $.lift(node.value)), JSON.stringify(node.value))
+      yield* scalar($.eq(input, $.lift(node.value)), JSON.stringify(node.value))
       break
     case "optional":
-      yield* $.if($.neq(input, undefinedValue), function*() {
+      yield* $.if($.neq(input, $.undefined), function*() {
         const value = yield* lower(node.item, input, path, issues)
         yield* $.assign(output, value)
       })
       break
     case "array":
-      yield* $.else(function*() {
-        yield* fail("array")
-      })($.ifGuard($.isArray(input), function*(items) {
+      yield* $.if($.isArray(input), function*(items) {
         const values = yield* $.const("values", $.array(), $.Array($.Unknown))
         const index = yield* $.let("index", 0)
         yield* $.while($.lt(index, $.prop(items, "length")), function*() {
-          const item = yield* $.const("item", $.index(items, index))
+          const item = yield* $.const("item", $.index(items, index), $.Unknown)
           const value = yield* lower(node.item, item, [...path, index], issues)
           yield* $.do($.call($.prop(values, "push"), value))
           yield* $.assign(index, $.add(index, 1))
         })
         yield* $.assign(output, values)
-      }, "items"))
+      }, "items").else(function*() {
+        yield* fail("array")
+      })
       break
     case "object": {
       const ok = yield* $.let("ok", false)
-      yield* $.ifGuard($.allOf($.isTypeof(input, "object"), $.notNullish(input)), function*(record) {
+      yield* $.if($.isTypeof(input, "object").and($.notNullish), function*(record) {
         yield* $.if($.not($.call($.prop(array, "isArray"), record)), function*() {
           const object = yield* $.const("object", $.object({}))
           for (const [key, child] of objectFields(node.fields)) {
@@ -111,7 +110,7 @@ function* lower(
               yield* $.do($.call($.prop(helpers, "defineOwn"), object, key, value))
             }
             if (child.kind === "optional") {
-              yield* $.if($.hasOwn(record, key).condition, field)
+              yield* $.if($.hasOwn(record, key), field)
             } else {
               yield* field()
             }
@@ -146,7 +145,7 @@ export function compile(schema: Schema): Compiled<unknown> {
     })
     return null
   })
-  const source = `${emitProgram(program)}\nreturn validate;`
+  const source = `${emitJs(program)}\nreturn validate;`
   // SAFETY: generated checks establish Infer<S> on success; the evaluator is the single untyped JavaScript boundary.
   const validate = new Function("runtime", source)(runtime) as (input: unknown) => SafeParse<unknown>
   return {

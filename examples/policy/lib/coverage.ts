@@ -1,4 +1,4 @@
-import type * as $ from "../../../src/index.ts"
+import type { IfClause } from "ts-macros/ir"
 import { reads } from "./analyze.ts"
 import { asExpr, literalOf, nodesOf } from "./ast.ts"
 import { evaluate } from "./evaluate.ts"
@@ -38,7 +38,7 @@ const worldOf = (job: string, state: string, kinds: readonly string[], cert: Cer
   return { placement: { workerId: "w", job, state, startsAt }, evidence }
 }
 
-const branchesOf = (policy: Policy): $.IfClause[] => nodesOf(policy).flatMap((node) => (node.kind === "if" ? node.clauses : []))
+const branchesOf = (policy: Policy): IfClause[] => nodesOf(policy).flatMap((node) => (node.kind === "if" ? node.clauses : []))
 
 /** the fewest generated worlds that take every condition both ways, plus the branches no world can reach */
 export interface Coverage {
@@ -53,7 +53,7 @@ export const generateScenarios = (policy: Policy): Coverage => {
       // SAFETY: Object.keys of `certs` are exactly the Cert names.
       (Object.keys(certs) as Cert[]).map((cert) => {
         const world = worldOf(job, state, kinds, cert)
-        const seen = new Map<$.IfClause, Set<boolean>>()
+        const seen = new Map<IfClause, Set<boolean>>()
         const requirements = evaluate(policy, world, (clause, taken) => seen.set(clause, (seen.get(clause) ?? new Set()).add(taken)))
         const covered = [...seen].flatMap(([clause, takens]) => [...takens].map((taken) => `${branchesOf(policy).indexOf(clause)}:${taken}`))
         return { scenario: { name: `${job}/${state}/cert ${cert}`, world, requirements }, covered }

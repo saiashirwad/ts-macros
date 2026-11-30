@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
+import type { BindingDeclaration, BuiltFunction } from "ts-macros/ir"
 
 import { cases, emptyArray, rawObject } from "./exactness.ts"
 import { emittedTypecheck } from "./typing.ts"
@@ -13,9 +14,9 @@ test("denotations equal unchanged stage-2 inference, with recorded divergences",
 
 test("empty arrays attach their never-element runtime type", () => {
   assert.deepEqual(emptyArray.type, $.Array($.Never))
-  const declaration = cases.emptyReturn.program.statements[0] as $.BuiltFunction
+  const declaration = cases.emptyReturn.program.statements[0] as BuiltFunction
   assert.deepEqual(declaration.type?.return, $.Array($.Never))
-  const field = cases.emptyField.program.statements[0] as $.BindingDeclaration
+  const field = cases.emptyField.program.statements[0] as BindingDeclaration
   assert.deepEqual((field.type as $.Object).fields.values, $.Array($.Never))
 })
 

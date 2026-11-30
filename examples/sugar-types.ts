@@ -1,4 +1,4 @@
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
 
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 const check = <T extends true>(_value: T): void => {}
@@ -14,8 +14,8 @@ interface NumericApi {
   }
 }
 
-const fs = $.hostImport<FileSystem>("node:fs", "fs")
-const api = $.hostValue<NumericApi>("api")
+const fs = $.external<FileSystem>("fs", { from: "node:fs" })
+const api = $.external<NumericApi>("api")
 const readFile = $.prop(fs, "readFile")
 const scale = $.prop(api, "scale")
 const matrix = $.prop(api, "matrix")
@@ -66,23 +66,18 @@ export const program = $.build(function*() {
   const labeler = yield* $.fn("labeler", {
     params: [$.param("value", $.Number)],
     returns: $.String,
-    body: function*() {
-      return "ok"
-    },
+    body: () => "ok",
   })
   const label = $.call(labeler, 1)
   check<Equal<$.Denotes<typeof label>, string>>(true)
   // @ts-expect-error - labeler takes a number
   $.call(labeler, "one")
 
-  const T = $.TypeParam("T")
   const identity = yield* $.fn("identity", {
-    typeParams: [T],
-    params: [$.param("value", T)],
-    returns: T,
-    body: function*({ value }) {
-      return value
-    },
+    typeParams: [$.TypeParam("T")],
+    params: ({ T }) => [$.param("value", T)],
+    returns: ({ T }) => T,
+    body: ({ value }) => value,
   })
   const numberIdentity = $.instantiate(identity, $.Number)
   const identityResult = $.call(numberIdentity, 1)

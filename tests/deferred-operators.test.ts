@@ -46,8 +46,10 @@ test("conditional readiness preserves distribution, inference, any and never", (
   assertType<Equal<Apply<CondDenote<[T], [string], true, false>, string | number>, false>>()
   assertType<Equal<Apply<CondDenote<T, string, true, false>, never>, never>>()
   assertType<Equal<Apply<CondDenote<T, string, true, false>, any>, boolean>>()
-  assertType<Equal<Apply<CondDenote<T, [unknown], true, false>, any>, true>>()
-  assertType<Equal<Apply<CondDenote<T, (...args: any[]) => any, true, false>, any>, true>>()
+  type ExtendsTuple<X> = X extends [unknown] ? true : false
+  type ExtendsFunction<X> = X extends (...args: any[]) => any ? true : false
+  assertType<Equal<Apply<CondDenote<T, [unknown], true, false>, any>, ExtendsTuple<any>>>()
+  assertType<Equal<Apply<CondDenote<T, (...args: any[]) => any, true, false>, any>, ExtendsFunction<any>>>()
   assertType<Equal<Apply<CondDenote<T, Inferred<"I">[], Variable<"I">, false>, number[]>, number>>()
   assertType<Equal<Apply<CondDenote<T, Inferred<"I">[], Variable<"I">, false>, any>, unknown>>()
   assertType<Equal<Apply<CondDenote<[T], [U], true, false>, 1>, Op<"cond", [[1], [U], true, false]>>>()

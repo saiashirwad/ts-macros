@@ -52,7 +52,7 @@ export interface Op<Name extends OpName, Args extends unknown[] = unknown[]> {
 export interface Operators<Args extends unknown[]> {
   readonly index: Args[0][Args[1] & keyof Args[0]]
   readonly keyof: keyof Args[0]
-  readonly cond: ConditionalWhole<Args[0], Args[1], Args[2], Args[3]>
+  readonly cond: ConditionalWhole<Args[0], Args[1], Args[2], Args[3], ConditionalNames<Args>>
   readonly mapped: ResolveMapped<Args[0], Args[1], Args[2] & string>
   readonly tmpl: TemplateFold<Args[0], Args[1]>
   readonly and: LogicalAnd<Args[0], Args[1]>
@@ -161,7 +161,9 @@ export type IndexDenote<O, K> =
 
 export type KeyOfDenote<T> = Abstract<T> extends true ? Op<"keyof", [T]> : keyof T
 
-export type CondDenote<C, P, T, E> = ReduceOp<"cond", [C, P, T, E]>
+type ConditionalNames<Args extends unknown[]> = Args extends [unknown, unknown, unknown, unknown, infer Names extends string] ? Names : never
+
+export type CondDenote<C, P, T, E, Names extends string = never> = ReduceOp<"cond", [Names] extends [never] ? [C, P, T, E] : [C, P, T, E, Names]>
 
 export type MappedDenote<Source, Body, KName extends string> =
     Abstract<Source> extends true ? Op<"mapped", [Source, Body, KName]>
@@ -280,9 +282,20 @@ type Conditional<C, P, T, E> = ResolveMatch<Bind<C, P>, T, E>
 
 type ResolveMatch<B, T, E> = [B] extends [Failed] ? E : ResolveBranch<T, B, E>
 
-type ConditionalWhole<C, P, T, E> = [C] extends [P] ? ConditionalMember<C, P, T, E> : E
-
-type ConditionalMember<C, P, T, E> = C extends any ? Conditional<C, P, T, E> : never
+type ConditionalWhole<C, P, T, E, Names extends string> =
+    [Names] extends [never] ?
+      IsAny<C> extends true ?
+        unknown extends P ? T
+      : T | E
+    : [C] extends [P] ? T
+    : E
+  : P extends Inferred<infer Name> ? SubstituteWith<T, Record<Name, C>>
+  : IsAny<C> extends true ? SubstituteWith<T, Record<Names, unknown>> | E
+  : [C] extends [never] ? SubstituteWith<T, Record<Names, unknown>>
+  : Bind<C, P> extends infer B ?
+      [Extract<B, Failed>] extends [never] ? ResolveBranch<T, MergeUnionCandidates<B>, E>
+    : E
+  : never
 
 type BindingsOf<Params extends AnyTypeParams, Args extends unknown[]> =
     Params extends [infer Head extends AnyTypeParam, ...infer Tail extends AnyTypeParams] ?
@@ -290,9 +303,7 @@ type BindingsOf<Params extends AnyTypeParams, Args extends unknown[]> =
     : Matched
   : Matched
 
-type SubstituteEach<Items extends unknown[], B> = Items extends [infer Head, ...infer Tail extends unknown[]]
-  ? [SubstituteWith<Head, B>, ...SubstituteEach<Tail, B>]
-  : []
+type SubstituteEach<Items extends unknown[], B> = { [K in keyof Items]: SubstituteWith<Items[K], B> }
 
 type ReduceGeneric<Name extends GenericName, Args extends unknown[]> = Abstract<Args> extends true ? Generic<Name, Args> : Generics<Args>[Name]
 
@@ -306,21 +317,26 @@ type SubstituteWith<Body, B> =
       Name extends keyof B ? B[Name]
     : Body
   : Body extends Generic<infer GName, infer GArgs extends unknown[]> ? ReduceGeneric<GName, SubstituteEach<GArgs, B>>
-  : Body extends Op<"cond", [Variable<infer Name>, infer P, infer T, infer E]> ?
-      Name extends keyof B ? DistributeCond<B[Name], Name, P, T, E, B>
-    : ReduceOp<"cond", SubstituteEach<[Variable<Name>, P, T, E], B>>
+  : Body extends Op<"mapped", [infer Source, infer Value, infer Name extends string]> ? ReduceOp<
+    "mapped",
+    [SubstituteWith<Source, B>, SubstituteWith<Value, Omit<B, Name>>, Name]
+  >
+  : Body extends Op<"cond", infer Args> ? SubstituteConditional<Args, B, ConditionalNames<Args>>
   : Body extends Op<infer OName, infer OArgs extends unknown[]> ? ReduceOp<OName, SubstituteEach<OArgs, B>>
   : Abstract<Body> extends false ? Body
   : Body extends (...args: infer FnArgs) => infer Result ? (...args: SubstituteEach<FnArgs, B>) => SubstituteWith<Result, B>
   : Body extends object ? { [K in keyof Body]: SubstituteWith<Body[K], B> }
   : Body
 
+type SubstituteConditional<Args extends unknown[], B, Names extends string> =
+    [Args[0]] extends [Variable<infer Name>] ?
+      Name extends keyof B ? DistributeCond<B[Name], Name, Args[1], Args[2], Args[3], B, Names>
+    : CondDenote<Args[0], SubstituteWith<Args[1], B>, SubstituteWith<Args[2], Omit<B, Names>>, SubstituteWith<Args[3], B>, Names>
+  : CondDenote<SubstituteWith<Args[0], B>, SubstituteWith<Args[1], B>, SubstituteWith<Args[2], Omit<B, Names>>, SubstituteWith<Args[3], B>, Names>
+
 type Override<B, Name extends string, C> = { readonly [K in keyof B | Name]: K extends Name ? C : K extends keyof B ? B[K] : never }
 
-type AnyConditional<P, T, E> =
-    P extends readonly [unknown, ...unknown[]] ? T
-  : P extends (...args: any[]) => any ? T
-  : T | E
+type AnyConditional<P, T, E> = unknown extends P ? T : T | E
 
 type SubstituteAnyInfer<Body, B> =
     Body extends Variable<infer Name> ?
@@ -328,12 +344,14 @@ type SubstituteAnyInfer<Body, B> =
     : unknown
   : SubstituteWith<Body, B>
 
-type DistributeCond<C, Name extends string, P, T, E, B> =
-    IsAny<C> extends true ? AnyConditional<P, SubstituteAnyInfer<T, B>, SubstituteWith<E, B>>
+type DistributeCond<C, Name extends string, P, T, E, B, Names extends string> =
+    IsAny<C> extends true ?
+      P extends Inferred<infer Matched> ? SubstituteWith<T, Omit<B, Matched> & Record<Matched, C>>
+    : AnyConditional<SubstituteWith<P, B>, SubstituteAnyInfer<T, Omit<B, Names> & Record<Names, unknown>>, SubstituteWith<E, B>>
   : C extends any ? Conditional<
     C,
     SubstituteWith<P, Override<B, Name, C>>,
-    SubstituteWith<T, Override<B, Name, C>>,
+    SubstituteWith<T, Omit<Override<B, Name, C>, Names>>,
     SubstituteWith<E, Override<B, Name, C>>
   >
   : never

@@ -1,5 +1,5 @@
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
 export const program = $.build(function*() {
   const Classify = yield* $.fn("classify", {
@@ -10,19 +10,14 @@ export const program = $.build(function*() {
         const curved = yield* $.const("curved", $.add(score, 5))
         yield* $.if($.gt(curved, 100), function*() {
           yield* $.assign(grade, "A+")
-        }).pipe(
-          $.else(function*() {
-            yield* $.assign(grade, "A")
-          }),
-        )
-      }).pipe(
-        $.elseIf($.gte(score, 80), function*() {
-          yield* $.assign(grade, "B")
-        }),
-        $.elseIf($.gte(score, 70), function*() {
-          yield* $.assign(grade, "C")
-        }),
-      )
+        }).else(function*() {
+          yield* $.assign(grade, "A")
+        })
+      }).elseIf($.gte(score, 80), function*() {
+        yield* $.assign(grade, "B")
+      }).elseIf($.gte(score, 70), function*() {
+        yield* $.assign(grade, "C")
+      })
       return grade
     },
   })
@@ -66,4 +61,4 @@ export const program = $.build(function*() {
   return { label, total, big }
 })
 
-console.log(emitProgram(program))
+console.log(emitTs(program))

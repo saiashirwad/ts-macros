@@ -1,4 +1,4 @@
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
 import type { ExactCase } from "./typing.ts"
 
 type Id = string & { readonly __brand: "Id" }
@@ -8,13 +8,13 @@ export const cases = {
   branded: {
     ambient: "type Id = string & { readonly __brand: \"Id\" }; declare const id: Id;",
     program: $.build(function*() {
-      return yield* $.const("savedId", $.hostValue<Id>("id"))
+      return yield* $.const("savedId", $.external<Id>("id"))
     }),
   },
   recursive: {
     ambient: "type Tree = { value: number; children: Tree[] }; declare const tree: Tree;",
     program: $.build(function*() {
-      return yield* $.const("savedTree", $.hostValue<Tree>("tree"))
+      return yield* $.const("savedTree", $.external<Tree>("tree"))
     }),
   },
   literal: {
@@ -32,7 +32,7 @@ export const cases = {
   expression: {
     ambient: "declare function takeNumber(value: number): number;",
     program: $.build(function*() {
-      return yield* $.const("total", $.add($.call($.hostValue<(value: number) => number>("takeNumber"), 1), 2))
+      return yield* $.const("total", $.add($.call($.external<(value: number) => number>("takeNumber"), 1), 2))
     }),
   },
   objectFields: {
@@ -45,8 +45,8 @@ export const cases = {
       const T = $.TypeParam("T")
       const identity = $.arrow({
         typeParams: [T],
-        params: [$.param("value", T)],
-        returns: T,
+        params: ({ T }) => [$.param("value", T)],
+        returns: ({ T }) => T,
         // eslint-disable-next-line require-yield -- DSL function bodies are generators even when they only return a value.
         body: function*({ value }) {
           return value

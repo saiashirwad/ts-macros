@@ -1,15 +1,17 @@
 import { test } from "node:test"
 
+import * as $ from "ts-macros"
+import type { AnyParam, Param } from "ts-macros/ir"
 import type { FnResult } from "../src/declaration.ts"
 import type { CheckParams } from "../src/expr.ts"
-import * as $ from "../src/index.ts"
 import type { FailedCheck } from "../src/node.ts"
+import type { AnyTypeParam, CheckTypeParamNames } from "../src/types/nodes.ts"
 import { assertType } from "./typing.ts"
 import type { Equal } from "./typing.ts"
 
 test("function result diagnostics preserve the first failing check", () => {
-  const params = [$.param("x", $.Number), $.param("x", $.String)] satisfies [$.AnyParam, $.AnyParam]
-  const typeParams = [$.TypeParam("T"), $.TypeParam("T")] satisfies [$.AnyTypeParam, $.AnyTypeParam]
+  const params = [$.param("x", $.Number), $.param("x", $.String)] satisfies [AnyParam, AnyParam]
+  const typeParams = [$.TypeParam("T"), $.TypeParam("T")] satisfies [AnyTypeParam, AnyTypeParam]
   const early = function*() {
     yield* $.return("early")
     return 1
@@ -31,7 +33,7 @@ test("function result diagnostics preserve the first failing check", () => {
   assertType<
     Equal<
       FnResult<[], typeof $.Number, typeof typeParams, Yields, "final">,
-      FailedCheck<$.CheckTypeParamNames<typeof typeParams>>
+      FailedCheck<CheckTypeParamNames<typeof typeParams>>
     >
   >()
   assertType<
@@ -50,7 +52,7 @@ test("function result diagnostics preserve the first failing check", () => {
 })
 
 test("function result checks do not distribute mixed parameter-check unions", () => {
-  type Params = [] | [$.Param<"x", number>, $.Param<"x", number>]
+  type Params = [] | [Param<"x", number>, Param<"x", number>]
   assertType<Equal<FnResult<Params, undefined, [], never, 1>, FailedCheck<[] | ["duplicate parameter name", "x"]>>>()
 })
 

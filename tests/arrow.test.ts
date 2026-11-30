@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { FailedCheck } from "../src/node.ts"
 
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 import { expectTypeOf } from "./typing.ts"
 
 test("arrow infers a parameter-dependent body without casts", () => {
@@ -26,26 +26,28 @@ test("arrow infers a parameter-dependent body without casts", () => {
   const program = $.build(function*() {
     return yield* $.const("grade", grade)
   })
-  assert.equal(emitProgram(program), "const grade = (b: boolean) => {\n  if (b) {\n    return \"A\";\n  }\n  return \"B\";\n};")
+  assert.equal(emitTs(program), "const grade = (b: boolean) => {\n  if (b) {\n    return \"A\";\n  }\n  return \"B\";\n};")
 })
 
 test("arrows honor the function spec's return annotation and type parameters", () => {
   const T = $.TypeParam("T")
   const identity = $.arrow({
     typeParams: [T],
-    params: [$.param("value", T)],
-    returns: T,
+    params: ({ T }) => [$.param("value", T)],
+    returns: ({ T }) => T,
     body: function*({ value }) {
       return value
     },
   })
   const program = $.build(function*() {
-    const result = yield* $.const("result", $.call($.instantiate(identity, $.Number), 1))
+    const call = $.call($.instantiate(identity, $.Number), 1)
+    assert.equal($.isTypeof(call, "number").type, $.Number)
+    const result = yield* $.const("result", call)
     expectTypeOf<$.Denotes<typeof result>>().toEqualTypeOf<number>()
     return result
   })
   assert.equal(
-    emitProgram(program),
+    emitTs(program),
     "const result = (<T>(value: T): T => {\n  return value;\n})<number>(1);",
   )
 })
@@ -85,8 +87,8 @@ const invalidArrows = () => {
       return 1
     },
   })
-  // @ts-expect-error duplicate type parameter names
   $.arrow({
+    // @ts-expect-error duplicate type parameter names
     typeParams: [$.TypeParam("T"), $.TypeParam("T")],
     body: function*() {
       return 1

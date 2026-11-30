@@ -12,8 +12,9 @@ import {
   type ParamBindings,
   type Ref,
   ref,
+  type SignatureType,
 } from "./expr.ts"
-import { Builder, type Checked, type FailedCheck, freshBindingId, isType, makeStatement, makeType, type Node, type ValueBinding } from "./node.ts"
+import { type Checked, type FailedCheck, freshBindingId, isType, makeStatement, makeType, type Node, type ValueBinding } from "./node.ts"
 import type { NonLoopStatement, Phase, ReturnValue, Statement } from "./statement.ts"
 import * as Type from "./types/index.ts"
 import { bindingType, type ConstType, type IsFresh, isFresh, signatureType, type WidenFresh, type WidenReturn } from "./typing.ts"
@@ -29,19 +30,40 @@ export interface BindingDeclaration extends ValueBinding {
 
 type Mutability<Kind extends BindingKind> = Kind extends "let" ? true : false
 
-export class BindingBuilder<A = unknown, Kind extends BindingKind = "let", Fresh extends boolean = false> extends Builder {
-  readonly declaration: BindingDeclaration
+type Metadata = Type.Type<any> | undefined
+// These nodes retain their descriptor when used as initializers. A fresh ref
+// can widen an entire object or array, including its literal fields.
+type InferredMetadata<E, Kind extends BindingKind> =
+    E extends Expr<any, Type.Type<any>> ?
+      E extends { readonly kind: Kind extends "const" ? "literal" | "ref" : never } ? E["type"]
+    : E extends { readonly kind: "literal"; readonly value: infer V } ?
+        V extends number ? typeof Type.Number
+      : V extends string ? typeof Type.String
+      : V extends boolean ? typeof Type.Boolean
+      : E["type"]
+    : E extends { readonly kind: "external" | "prop" | "index" | "call" | "object" | "array" | "arrow" | "instantiation" } | {
+      readonly kind: "ref"
+      readonly fresh: false
+    } ? E["type"]
+    : E["type"] extends Type.Object ? Type.Object
+    : E["type"] extends Type.Array<any, infer Readonly> ? Type.Array<Type.Type<any>, Readonly>
+    : Type.Type<any>
+  : Metadata
 
-  constructor(declaration: BindingDeclaration) {
-    super()
+export class BindingBuilder<A = unknown, Kind extends BindingKind = "let", Fresh extends boolean = false, T extends Metadata = Metadata> {
+  readonly declaration: BindingDeclaration & { readonly type: T }
+
+  constructor(declaration: BindingDeclaration & { readonly type: T }) {
     this.declaration = declaration
   }
 
-  *[Symbol.iterator](): Generator<BindingDeclaration, Ref<A, Mutability<Kind>, Fresh>, unknown> {
+  *[Symbol.iterator](): Generator<BindingDeclaration, Ref<A, Mutability<Kind>, Fresh> & { readonly type: T }, unknown> {
     const { annotation, expr, id, nameHint, kind, type } = this.declaration
     yield makeStatement(this.declaration)
     const fresh = kind === "const-declaration" && annotation === undefined && expr !== undefined && isFresh(expr)
-    return ref(id, nameHint, type, (kind === "let-declaration") as Mutability<Kind>, fresh as Fresh)
+    return ref(id, nameHint, type, (kind === "let-declaration") as Mutability<Kind>, fresh as Fresh) as Ref<A, Mutability<Kind>, Fresh> & {
+      readonly type: T
+    }
   }
 }
 
@@ -67,18 +89,18 @@ const declare = (
   })
 }
 
-function let_<A>(name: string, annotation: Type.Type<A>): BindingBuilder<A, "let", false>
+function let_<T extends Type.Type<any>>(name: string, annotation: T): BindingBuilder<Type.TypeDenotes<T>, "let", false, T>
 function let_<const E>(
   name: string,
   init: E,
   ..._check: [...CheckLiftable<E>, ...CheckUnannotated<E>]
-): BindingBuilder<WidenFresh<Lift<E>>, "let", false>
-function let_<A, const E>(
+): BindingBuilder<WidenFresh<Lift<E>>, "let", false, InferredMetadata<Lift<E>, "let">>
+function let_<T extends Type.Type<any>, const E>(
   name: string,
   init: E,
-  annotation: Type.Type<A>,
-  ..._check: [...CheckLiftable<E>, ...CheckInit<A, ContextualValue<Lift<E>>>]
-): BindingBuilder<A, "let", false>
+  annotation: T,
+  ..._check: [...CheckLiftable<E>, ...CheckInit<Type.TypeDenotes<T>, ContextualValue<Lift<E>>>]
+): BindingBuilder<Type.TypeDenotes<T>, "let", false, T>
 function let_(name: string, initOrAnnotation: unknown, annotation?: unknown): BindingBuilder<any, "let", false> {
   if (annotation === undefined && isType(initOrAnnotation)) return declare("let-declaration", name, undefined, initOrAnnotation)
   const expr = lift(initOrAnnotation as never)
@@ -90,20 +112,20 @@ function const_<const E>(
   name: string,
   init: E,
   ..._check: [...CheckLiftable<E>, ...CheckUnannotated<E>]
-): BindingBuilder<ConstType<Lift<E>>, "const", IsFresh<Lift<E>>>
-function const_<A, const E>(
+): BindingBuilder<ConstType<Lift<E>>, "const", IsFresh<Lift<E>>, InferredMetadata<Lift<E>, "const">>
+function const_<T extends Type.Type<any>, const E>(
   name: string,
   init: E,
-  annotation: Type.Type<A>,
-  ..._check: [...CheckLiftable<E>, ...CheckInit<A, ContextualValue<Lift<E>>>]
-): BindingBuilder<A, "const", false>
+  annotation: T,
+  ..._check: [...CheckLiftable<E>, ...CheckInit<Type.TypeDenotes<T>, ContextualValue<Lift<E>>>]
+): BindingBuilder<Type.TypeDenotes<T>, "const", false, T>
 function const_(name: string, init: unknown, annotation?: unknown): BindingBuilder<any, "const", any> {
   return declare("const-declaration", name, lift(init as never), annotation as Type.Type<any> | undefined)
 }
 
 export type FunctionImpl<Params extends AnyParams> = (
   bindings: ParamBindings<Params>,
-) => Generator<NonLoopStatement, unknown, unknown>
+) => unknown
 
 interface FunctionHead<Params extends AnyParams, Return, TypeParams extends Type.AnyTypeParams> extends ValueBinding, Node {
   readonly kind: "function-declaration"
@@ -143,18 +165,28 @@ export type FunctionDeclaration<
   P extends Phase = Phase,
 > = FunctionPhases<Params, Return, TypeParams>[P]
 
-export class FunctionBuilder<Params extends AnyParams = [], Return = unknown, TypeParams extends Type.AnyTypeParams = []> extends Builder {
+export class FunctionBuilder<
+  Params extends AnyParams = [],
+  Return = unknown,
+  TypeParams extends Type.AnyTypeParams = [],
+  Declared extends Metadata = Metadata,
+> {
   readonly declaration: PendingFunction<Params, Return, TypeParams>
 
   constructor(declaration: PendingFunction<Params, Return, TypeParams>) {
-    super()
     this.declaration = declaration
   }
 
-  *[Symbol.iterator](): Generator<PendingFunction<Params, Return, TypeParams>, FnRef<Params, Return, TypeParams>, unknown> {
+  *[Symbol.iterator](): Generator<
+    PendingFunction<Params, Return, TypeParams>,
+    FnRef<Params, Return, TypeParams> & { readonly type: SignatureType<Declared> },
+    unknown
+  > {
     yield makeStatement(this.declaration)
     const { id, nameHint, params, returnType, typeParams } = this.declaration
-    return ref(id, nameHint, signatureType(params, returnType), false, false, typeParams) as unknown as FnRef<Params, Return, TypeParams>
+    return ref(id, nameHint, signatureType(params, returnType), false, false, typeParams) as unknown as FnRef<Params, Return, TypeParams> & {
+      readonly type: SignatureType<Declared>
+    }
   }
 }
 
@@ -168,24 +200,41 @@ type CheckEarlyReturns<Yields, Declared extends Type.Type<any> | undefined> = fa
   ? ["early returns", ContextualValue<ReturnValue<Yields>>, "do not satisfy the declared return type", Type.TypeDenotes<Exclude<Declared, undefined>>]
   : []
 
-export type ImplReturn<Declared extends Type.Type<any> | undefined, Final, Yields> = Declared extends undefined
-  ? WidenReturn<Lift<Final> | ReturnValue<Yields>>
+type NoFinalValue<Final> =
+    Type.IsAny<Final> extends true ? false
+  : [Final] extends [never] ? false
+  : [Final] extends [void] ? true
+  : false
+
+export type ImplReturn<Declared extends Type.Type<any> | undefined, Final, Yields> =
+    Declared extends undefined ?
+      NoFinalValue<Final> extends true ? void
+    : WidenReturn<Lift<Final> | ReturnValue<Yields>>
   : Type.TypeDenotes<Exclude<Declared, undefined>>
 
+type FunctionBody<Args extends unknown[], Yields, Final> =
+  | ((...args: Args) => Generator<Yields, Final, unknown>)
+  | ((...args: Args) => Final & ([Final] extends [Generator] ? never : unknown))
+
 export interface FnSpec<
-  Params extends AnyParams = [],
-  Declared extends Type.Type<any> | undefined = undefined,
-  TypeParams extends Type.AnyTypeParams = [],
-  Yields extends NonLoopStatement = NonLoopStatement,
-  Final = unknown,
+  Params extends AnyParams,
+  Declared extends Type.Type<any> | undefined,
+  Yields extends NonLoopStatement,
+  Final,
 > {
-  readonly typeParams?: TypeParams | undefined
   readonly params?: Params | undefined
   readonly returns?: Declared
-  readonly body: (bindings: ParamBindings<Params>) => Generator<Yields, Final, unknown>
+  readonly body: FunctionBody<[bindings: ParamBindings<Params>], Yields, Final>
 }
 
-type CheckReturn<Final, Declared extends Type.Type<any> | undefined> = false extends AcceptsReturn<ContextualValue<Lift<Final>>, Declared>
+type CheckFinal<Final, Yields> =
+    NoFinalValue<Final> extends true ?
+      [ReturnValue<Yields>] extends [never] ? []
+    : ["a function with value returns needs a final value"]
+  : CheckLiftable<Final>
+
+type CheckReturn<Final, Declared extends Type.Type<any> | undefined> = false extends
+  AcceptsReturn<NoFinalValue<Final> extends true ? Final : ContextualValue<Lift<Final>>, Declared>
   ? ["the returned value", ContextualValue<Lift<Final>>, "is not assignable to", Type.TypeDenotes<Exclude<Declared, undefined>>]
   : []
 
@@ -201,44 +250,88 @@ export type FnResult<
   TypeParams extends Type.AnyTypeParams,
   Yields,
   Final,
-  Result = FunctionBuilder<Params, ImplReturn<Declared, Final, Yields>, TypeParams>,
+  Result = FunctionBuilder<Params, ImplReturn<Declared, Final, Yields>, TypeParams, Declared>,
 > = FirstFailedCheck<[
-  CheckLiftable<Final>,
+  CheckFinal<Final, Yields>,
   CheckParams<Params>,
   Type.CheckTypeParamNames<TypeParams>,
   CheckEarlyReturns<Yields, Declared>,
   CheckReturn<Final, Declared>,
 ], Result>
 
-export const fn = <
+export type CheckedFnSpec<
+  Params extends AnyParams,
+  Declared extends Type.Type<any> | undefined,
+  Yields extends NonLoopStatement,
+  Final,
+> = FnSpec<Params, Declared, Yields, Final> & Checked<CheckParams<Params>>
+
+export type ParamContext<Params extends Type.AnyTypeParams> = {
+  readonly [P in Params[number] as P["name"]]: P
+}
+
+const typeParamBindings = <Params extends Type.AnyTypeParams>(params: Params): ParamContext<Params> =>
+  Object.fromEntries(params.map((param) => [param.name, param])) as ParamContext<Params>
+
+export interface GenericFnSpec<
+  TypeParams extends Type.AnyTypeParams,
+  Params extends AnyParams,
+  Declared extends Type.Type<any> | undefined,
+  Yields extends NonLoopStatement,
+  Final,
+> {
+  readonly typeParams: TypeParams
+  readonly params?: (types: ParamContext<TypeParams>) => Params
+  readonly returns?: (types: ParamContext<TypeParams>) => Declared
+  readonly body: FunctionBody<[bindings: ParamBindings<Params>, types: ParamContext<TypeParams>], Yields, Final>
+}
+
+export type AnyFnSpec =
+  | FnSpec<AnyParams, Type.Type<any> | undefined, NonLoopStatement, any>
+  | GenericFnSpec<Type.AnyTypeParams, AnyParams, Type.Type<any> | undefined, NonLoopStatement, any>
+
+export const functionSpec = (spec: AnyFnSpec) => {
+  if ("typeParams" in spec) {
+    const types = typeParamBindings(spec.typeParams)
+    return {
+      typeParams: spec.typeParams,
+      params: spec.params?.(types) ?? [],
+      returns: spec.returns?.(types),
+      body: (bindings: ParamBindings<AnyParams>) => spec.body(bindings, types),
+    }
+  }
+  return { typeParams: [], ...spec }
+}
+
+export function fn<
+  const TypeParams extends Type.AnyTypeParams,
   const Params extends AnyParams = [],
   Declared extends Type.Type<any> | undefined = undefined,
-  const TypeParams extends Type.AnyTypeParams = [],
-  Yields extends NonLoopStatement = NonLoopStatement,
+  Yields extends NonLoopStatement = never,
   const Final = unknown,
 >(
   name: string,
-  spec:
-    & FnSpec<Params, Declared, TypeParams, Yields, Final>
-    & Checked<CheckParams<Params>>
-    & Checked<Type.CheckTypeParamNames<TypeParams>>,
-): FnResult<Params, Declared, TypeParams, Yields, Final> =>
-  new FunctionBuilder({
-    kind: "function-declaration",
-    phase: "pending",
+  spec: GenericFnSpec<TypeParams, Params, Declared, Yields, Final> & Checked<CheckParams<Params>> & Checked<Type.CheckTypeParamNames<TypeParams>>,
+): FnResult<Params, Declared, TypeParams, Yields, Final>
+export function fn<
+  const Params extends AnyParams = [],
+  Declared extends Type.Type<any> | undefined = undefined,
+  Yields extends NonLoopStatement = never,
+  const Final = unknown,
+>(name: string, spec: CheckedFnSpec<Params, Declared, Yields, Final>): FnResult<Params, Declared, [], Yields, Final>
+export function fn(name: string, input: AnyFnSpec): FunctionBuilder<any, any, any, any> | FailedCheck {
+  const spec = functionSpec(input)
+  return new FunctionBuilder(makeStatement({
+    kind: "function-declaration" as const,
+    phase: "pending" as const,
     id: freshBindingId(),
     nameHint: name,
-    typeParams: spec.typeParams ?? [],
+    typeParams: spec.typeParams,
     params: spec.params ?? [],
     returnType: spec.returns,
     impl: spec.body,
-  } as unknown as PendingFunction<Params, ImplReturn<Declared, Final, Yields>, TypeParams>) as FnResult<
-    Params,
-    Declared,
-    TypeParams,
-    Yields,
-    Final
-  >
+  }))
+}
 
 export interface TypeDeclaration<Body = unknown, Params extends Type.AnyTypeParams = []> extends ValueBinding {
   readonly kind: "type-declaration"
@@ -246,11 +339,10 @@ export interface TypeDeclaration<Body = unknown, Params extends Type.AnyTypePara
   readonly body: Type.Type<Body>
 }
 
-export class TypeBuilder<Body = unknown, Params extends Type.AnyTypeParams = []> extends Builder {
+export class TypeBuilder<Body = unknown, Params extends Type.AnyTypeParams = []> {
   readonly declaration: TypeDeclaration<Body, Params>
 
   constructor(declaration: TypeDeclaration<Body, Params>) {
-    super()
     this.declaration = declaration
   }
 
@@ -261,50 +353,27 @@ export class TypeBuilder<Body = unknown, Params extends Type.AnyTypeParams = []>
   }
 }
 
-export type ParamContext<Params extends Type.AnyTypeParams> = {
-  [P in Params[number] as P["name"]]: P
-}
-
-export interface TypeAlias<Body, Params extends Type.AnyTypeParams = []> {
-  readonly params: Params
-  readonly body: Type.Type<Body>
-}
-
-export interface TypeAliasBody<Body, Params extends Type.AnyTypeParams = []> {
+interface TypeAlias<Body, Params extends Type.AnyTypeParams> {
   readonly params: Params
   readonly body: (params: ParamContext<Params>) => Type.Type<Body>
-}
-
-type CheckedSpec<Params extends Type.AnyTypeParams, Spec> = Spec & Checked<Type.CheckTypeParamNames<Params>>
-
-type AliasSpec = TypeAlias<any, Type.AnyTypeParams> | TypeAliasBody<any, Type.AnyTypeParams>
-
-const aliasBody = (name: string, params: readonly Type.AnyTypeParam[], body: AliasSpec["body"]): Type.Type<any> => {
-  if (typeof body !== "function") return body
-  const ctx: { [name: string]: Type.AnyTypeParam } = {}
-  for (const param of params) ctx[param.name] = param
-  const built = body(ctx)
-  if (!isType(built)) throw new Error(`type "${name}" body must return a type`)
-  return built
 }
 
 function type_<Body>(name: string, body: Type.Type<Body>): TypeBuilder<Body, []>
 function type_<Body, const Params extends Type.AnyTypeParams>(
   name: string,
-  spec: CheckedSpec<Params, TypeAliasBody<Body, Params>>,
+  spec: TypeAlias<Body, Params> & Checked<Type.CheckTypeParamNames<Params>>,
 ): TypeBuilder<Body, Params>
-function type_<Body, const Params extends Type.AnyTypeParams>(
-  name: string,
-  spec: CheckedSpec<Params, TypeAlias<Body, Params>>,
-): TypeBuilder<Body, Params>
-function type_<Body>(name: string, bodyOrSpec: Type.Type<Body> | AliasSpec): TypeBuilder<Body, Type.AnyTypeParams> {
+function type_<Body>(name: string, bodyOrSpec: Type.Type<Body> | TypeAlias<Body, Type.AnyTypeParams>): TypeBuilder<Body, Type.AnyTypeParams> {
   if (isType(bodyOrSpec)) return new TypeBuilder({ kind: "type-declaration", id: freshBindingId(), nameHint: name, params: [], body: bodyOrSpec })
+  if (typeof bodyOrSpec.body !== "function") throw new Error(`type "${name}" needs a type or a body callback`)
+  const body = bodyOrSpec.body(typeParamBindings(bodyOrSpec.params))
+  if (!isType(body)) throw new Error(`type "${name}" body must return a type`)
   return new TypeBuilder({
     kind: "type-declaration",
     id: freshBindingId(),
     nameHint: name,
     params: bodyOrSpec.params,
-    body: aliasBody(name, bodyOrSpec.params, bodyOrSpec.body),
+    body,
   })
 }
 

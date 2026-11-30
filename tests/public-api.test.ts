@@ -1,18 +1,23 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
+import type { Inferred } from "../src/types/core.ts"
 import { expectTypeOf } from "./typing.ts"
 
 test("lowercase expressions stay distinct from capitalized type nodes", () => {
-  const number = $.number(1)
-  const string = $.string("value")
-  const boolean = $.boolean(true)
-  const nil = $.null()
+  const number = $.lift(1)
+  const string = $.lift("value")
+  const boolean = $.lift(true)
+  const nil = $.lift(null)
   const array = $.array(1, 2)
   const object = $.object({ value: 1 })
-  const external = $.external<Date>("today", undefined)
+  const external = $.external("today", $.External<Date>("Date"))
 
   expectTypeOf<$.Denotes<typeof number>>().toEqualTypeOf<1>()
   expectTypeOf<$.Denotes<typeof string>>().toEqualTypeOf<"value">()
@@ -53,6 +58,24 @@ test("lowercase expressions stay distinct from capitalized type nodes", () => {
       "arrayLiteral",
       "objectLiteral",
       "externalValue",
+      "Logical",
+      "ref",
+      "paramBindings",
+      "initializeAlias",
+      "fieldOf",
+      "isField",
+      "IfBuilder",
+      "hostValue",
+      "hostImport",
+      "hostType",
+      "else",
+      "elseIf",
+      "ifGuard",
+      "allOf",
+      "string",
+      "number",
+      "boolean",
+      "null",
     ]
   ) assert.equal(Object.hasOwn($, name), false, name)
 })
@@ -63,7 +86,7 @@ test("type constructors and node interfaces share names and preserve denotations
   const array: $.Array<typeof $.Number> = $.Array($.Number)
   const readonlyArray: $.ReadonlyArray<typeof $.Number> = $.ReadonlyArray($.Number)
   const tuple: $.Tuple<[typeof $.String, typeof $.Number]> = $.Tuple($.String, $.Number)
-  const fn: $.Function<[typeof $.Number], typeof $.String, undefined> = $.Function([$.Number], $.String)
+  const fn: $.Function<[typeof $.Number], typeof $.String> = $.Function([$.Number], $.String)
   const external: $.External<Date> = $.External<Date>("Date")
   const infer: $.Infer<"Item"> = $.Infer("Item")
 
@@ -74,7 +97,7 @@ test("type constructors and node interfaces share names and preserve denotations
   expectTypeOf<$.TypeDenotes<typeof tuple>>().toEqualTypeOf<[string, number]>()
   expectTypeOf<$.TypeDenotes<typeof fn>>().toEqualTypeOf<(arg: number) => string>()
   expectTypeOf<$.TypeDenotes<typeof external>>().toEqualTypeOf<Date>()
-  expectTypeOf<$.TypeDenotes<typeof infer>>().toEqualTypeOf<$.Inferred<"Item">>()
+  expectTypeOf<$.TypeDenotes<typeof infer>>().toEqualTypeOf<Inferred<"Item">>()
 
   assert.equal(array.readonly, false)
   assert.equal(readonlyArray.readonly, true)
@@ -90,11 +113,55 @@ test("the dollar alias coexists with local T bindings and generic parameters", (
     const T = $.TypeParam("T")
     return yield* $.fn("identity", {
       typeParams: [T],
-      params: [$.param("value", T)],
+      params: ({ T }) => [$.param("value", T)],
       body: function*({ value }) {
         return value
       },
     })
   })
-  assert.equal(emitProgram(program), "function identity<T>(value: T) {\n  return value;\n}")
+  assert.equal(emitTs(program), "function identity<T>(value: T) {\n  return value;\n}")
+})
+
+test("another package can emit declarations for exported authoring fragments using just the root import", () => {
+  const root = resolve(import.meta.dirname, "..")
+  const dir = mkdtempSync(join(tmpdir(), "ts-macros-consumer-"))
+  try {
+    mkdirSync(join(dir, "node_modules"))
+    symlinkSync(root, join(dir, "node_modules", "ts-macros"), "junction")
+    writeFileSync(
+      join(dir, "index.mts"),
+      [
+        "import * as $ from \"ts-macros\"",
+        "export const saved = $.const(\"saved\", { text: \"hello\", other: $.undefined })",
+        "const next = $.external(\"next\", $.Function([], $.Unknown))",
+        "export const branch = $.if($.isTypeof($.call(next), \"object\").and($.notNullish), function*(value) { yield* $.return(value) })",
+        "export const program = $.build(function*() { return yield* saved })",
+      ].join("\n"),
+    )
+    const result = spawnSync(process.execPath, [
+      join(root, "node_modules/typescript/bin/tsc"),
+      "--ignoreConfig",
+      "--module",
+      "nodenext",
+      "--target",
+      "esnext",
+      "--strict",
+      "--allowImportingTsExtensions",
+      "--declaration",
+      "--emitDeclarationOnly",
+      "--skipLibCheck",
+      "--types",
+      "node",
+      "--typeRoots",
+      join(root, "node_modules/@types"),
+      "index.mts",
+    ], { cwd: dir, encoding: "utf8", timeout: 30_000 })
+    assert.equal(result.error, undefined)
+    assert.equal(result.status, 0, result.stdout + result.stderr)
+    const declaration = readFileSync(join(dir, "index.d.mts"), "utf8")
+    assert.match(declaration, /"ts-macros\/ir"/)
+    assert.doesNotMatch(declaration, /node_modules|ts-macros\/src/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

@@ -2,7 +2,7 @@ import type { Block } from "./block.ts"
 import type { BindingDeclaration } from "./declaration.ts"
 import type * as Expr from "./expr.ts"
 import type { AnyParam, ParamForm } from "./expr.ts"
-import { makeNode, type Node } from "./node.ts"
+import { makeNode, makeType, type Node } from "./node.ts"
 import { isPrimitive, logicalChoices, logicalType, lub, substitute, type Widen, widen } from "./types/algebra.ts"
 import * as Type from "./types/index.ts"
 import { children, type ValueNode } from "./walk.ts"
@@ -59,7 +59,7 @@ export const widenFresh = (expr: Expr.Expr<any>): Ty | undefined => {
 type WidenEach<E> =
     E extends Expr.LiteralExpr<infer V> ? Widen<V>
   : E extends Expr.Binary<infer Op extends "&&" | "||", infer L, infer R> ? WidenLogical<Op, L, R>
-  : E extends Expr.Ref<infer A, any, true> ? Widen<A>
+  : E extends Expr.Ref<any, any, true> ? Widen<Expr.Denotes<E>>
   : E extends Expr.Expr<infer A> ? A
   : never
 
@@ -148,20 +148,10 @@ export type WidenReturn<E> =
     : WidenFresh<E>
   : never
 
-export type ParamBindingType<A, Kind extends ParamForm> =
-    Kind extends "rest" ? A[]
-  : Kind extends "optional" ? A | undefined
-  : A
+export type ParamBindingType<A, Kind extends ParamForm> = Kind extends "optional" ? A | undefined : A
 
 export const paramBindingType = (param: AnyParam): Ty => {
-  switch (param.form) {
-    case "required":
-      return param.type
-    case "optional":
-      return Type.Union(param.type, Type.Undefined)
-    case "rest":
-      return Type.Array(param.type)
-  }
+  return param.form === "optional" ? Type.Union(param.type, Type.Undefined) : param.type
 }
 
 export const bindingType = (
@@ -186,12 +176,7 @@ export const blockReturnType = (root: Block): Ty | undefined => {
 
 export const signatureType = (params: ReadonlyArray<AnyParam>, returnType: Ty | undefined): Type.Function | undefined => {
   if (returnType === undefined) return undefined
-  const rest = params.find((param) => param.form === "rest")
-  return Type.Function(
-    params.filter((param) => param.form !== "rest").map((param) => param.type),
-    returnType,
-    rest === undefined ? undefined : Type.Array(rest.type),
-  )
+  return makeType({ kind: "function" as const, params: [...params], return: returnType })
 }
 
 export const callType = (callee: Expr.Expr<any>): Ty | undefined => {
@@ -374,18 +359,40 @@ export type CheckOperands<Op extends Expr.BinaryOperator, L, R> = [BinaryResult<
 
 const TYPEOF_RESULTS = ["string", "number", "bigint", "boolean", "symbol", "undefined", "object", "function"] as const
 
-export const unaryType = (op: Expr.UnaryOperator): Ty =>
-  op === "!"
+const numericType = (type: Ty): Ty | undefined => {
+  const node = type as Type.AnyType
+  if (node.kind === "union") {
+    const members = node.members.map(numericType)
+    return members.every((member) => member !== undefined) ? lub(members) : undefined
+  }
+  if (node.kind === "param" || isPrimitive(type, "any", "never")) return Type.Number
+  if (widensTo(type, "bigint")) return Type.BigInt
+  return widensTo(type, "number") ? Type.Number : undefined
+}
+
+export const unaryType = (op: Expr.UnaryOperator, operand: Ty | undefined): Ty | undefined => {
+  if (op === "-") return operand === undefined ? undefined : numericType(operand)
+  return op === "!"
     ? Type.Boolean
     : Type.Union(...TYPEOF_RESULTS.map((name) => Type.Literal(name)) as [Type.Literal, Type.Literal, ...Type.Literal[]])
+}
 
-export type UnaryResult<Op extends Expr.UnaryOperator> =
+export type UnaryResult<Op extends Expr.UnaryOperator, A> =
     Op extends "!" ? boolean
   : Op extends "typeof" ? (typeof TYPEOF_RESULTS)[number]
-  : never
+  : Type.IsAny<A> extends true ? number
+  : [A] extends [never] ? number
+  : A extends bigint ?
+      Type.Abstract<A> extends true ? number
+    : bigint
+  : number
 
 export const propType = (object: Ty | undefined, key: string): Ty | undefined => {
   const node = object as Type.AnyType | undefined
+  if (node?.kind === "union") {
+    const fields = node.members.map((member) => propType(member, key))
+    return fields.every((field) => field !== undefined) ? lub(fields) : undefined
+  }
   if (node?.kind === "intersection") {
     const found = node.members.map((member) => propType(member, key)).filter((type) => type !== undefined)
     const known = found.filter((type) => !isPrimitive(type, "unknown"))
@@ -395,7 +402,14 @@ export const propType = (object: Ty | undefined, key: string): Ty | undefined =>
     const recordKey = node.args[0] as Type.AnyType
     return recordKey.kind === "literal" && recordKey.value === key ? node.args[1] : undefined
   }
-  const value = node?.kind === "object" ? node.fields[key] : undefined
+  if (key === "length" && node !== undefined) {
+    if (node.kind === "tuple") return Type.Literal(node.items.length)
+    if (
+      node.kind === "array" || node.kind === "function" || node.kind === "template-literal"
+      || isPrimitive(node, "string") || (node.kind === "literal" && typeof node.value === "string")
+    ) return Type.Number
+  }
+  const value = node?.kind === "object" && Object.hasOwn(node.fields, key) ? node.fields[key] : undefined
   if (value === undefined) return undefined
   const field = Type.fieldOf(value)
   return field.optional ? lub([field.type, Type.Undefined]) : field.type
@@ -403,11 +417,14 @@ export const propType = (object: Ty | undefined, key: string): Ty | undefined =>
 
 export type PropResult<O, K extends keyof O> = {} extends Pick<O, K> ? O[K] | undefined : O[K]
 
-const tupleReadType = (tuple: Type.Tuple, index: Type.Type<any> | undefined): Type.Type<any> => {
+const tupleReadType = (tuple: Type.Tuple, index: Type.Type<any> | undefined): Type.Type<any> | undefined => {
   const node = index as Type.AnyType | undefined
   if (node?.kind === "literal" && typeof node.value === "number") return tuple.items[node.value] ?? Type.Undefined
-  if (node?.kind === "union") return lub(node.members.map((member) => tupleReadType(tuple, member)))
-  return lub([...tuple.items, Type.Undefined])
+  if (node?.kind === "union") {
+    const reads = node.members.map((member) => tupleReadType(tuple, member))
+    return reads.every((read) => read !== undefined) ? lub(reads) : undefined
+  }
+  return node?.kind === "primitive" && node.name === "number" ? lub([...tuple.items, Type.Undefined]) : undefined
 }
 
 const indexReadType = (object: Type.Type<any> | undefined, index: Type.Type<any> | undefined): Type.Type<any> | undefined => {
@@ -424,8 +441,10 @@ const indexReadType = (object: Type.Type<any> | undefined, index: Type.Type<any>
 /** the type of a composite expression, computed from its children's types */
 const typeOf = (node: Expr.Composite): Ty | undefined => {
   switch (node.kind) {
-    case "prop":
-      return propType(node.object.type, node.key)
+    case "prop": {
+      const object = node.object.type
+      return object === undefined ? undefined : propType(object, node.key) ?? Type.IndexedAccess(object, Type.Literal(node.key))
+    }
     case "index":
       return indexReadType(node.object.type, node.index.type)
     case "object": {
@@ -439,7 +458,7 @@ const typeOf = (node: Expr.Composite): Ty | undefined => {
     case "binary":
       return binaryType(node.op, node.left.type, node.right.type)
     case "unary":
-      return unaryType(node.op)
+      return unaryType(node.op, node.operand.type)
     case "template":
       return Type.String
     case "cond":
@@ -477,3 +496,12 @@ export type ElementOf<A> =
     A extends readonly (infer E)[] ? E
   : A extends string ? string
   : never
+
+export type ElementMetadata<T> =
+    T extends Type.Array<infer E, boolean> ? E
+  : T extends Type.Tuple ? Type.Type<any>
+  : T extends Type.Primitive<"string"> | Type.Literal<string> ? typeof Type.String
+  : T extends Type.Union<infer Members> ?
+      undefined extends ElementMetadata<Members[number]> ? Type.Type<any> | undefined
+    : Type.Type<any>
+  : Type.Type<any> | undefined

@@ -1,4 +1,5 @@
-import type * as $ from "../../../src/index.ts"
+import type * as $ from "ts-macros"
+import type { AnyExpr, ExternalExpr, IfClause, Statement } from "ts-macros/ir"
 import type { Evidence, Json, Policy, Requirement, World } from "./policy.ts"
 
 // SAFETY: operands are plain JSON values; JS operator semantics apply, as in stage 2.
@@ -20,7 +21,7 @@ export const operators = {
 export const evaluate = (
   policy: Policy,
   world: World,
-  onBranch?: (clause: $.IfClause, taken: boolean) => void,
+  onBranch?: (clause: IfClause, taken: boolean) => void,
 ): Requirement[] => {
   const required = new Set<Requirement>()
   const host = {
@@ -34,7 +35,7 @@ export const evaluate = (
 
   const expr = (input: $.Expr<any>): Json => {
     // SAFETY: restrict() rejected every kind outside the policy subset.
-    const node = input as $.AnyExpr
+    const node = input as AnyExpr
     switch (node.kind) {
       case "literal":
         return node.value
@@ -53,7 +54,7 @@ export const evaluate = (
         return expr(node.condition) ? expr(node.then) : expr(node.else)
       case "call": {
         // SAFETY: restrict() only admits known externals as callees, and stage 1 checked the arguments.
-        const call = host[(node.callee as $.ExternalExpr).name as keyof typeof host] as (...args: Json[]) => Json
+        const call = host[(node.callee as ExternalExpr).name as keyof typeof host] as (...args: Json[]) => Json
         return call(...node.args.map(expr))
       }
       case "binary": {
@@ -68,7 +69,7 @@ export const evaluate = (
     }
   }
 
-  const run = (statements: ReadonlyArray<$.Statement<"built">>): void => {
+  const run = (statements: ReadonlyArray<Statement<"built">>): void => {
     for (const statement of statements) {
       switch (statement.kind) {
         case "const-declaration":
