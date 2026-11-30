@@ -1,16 +1,14 @@
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
 export const program = $.build(function*() {
   const double = yield* $.fn("double", {
     params: [$.param("x", $.Number)],
-    body: function*({ x }) {
-      return $.mul(x, 2)
-    },
+    body: ({ x }) => $.mul(x, 2),
   })
 
-  // $.call(double, "21") // Type error in stage 1.
-  yield* $.const("answer", $.call(double, 21))
+  // double("21") // Type error in stage 1.
+  yield* $.const("answer", double(21))
 })
 
-console.log(emitProgram(program))
+console.log(emitTs(program))

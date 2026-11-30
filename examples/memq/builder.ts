@@ -1,4 +1,4 @@
-import { emitProgram } from "../../targets/js.ts"
+import { emitJs } from "ts-macros/emit"
 import { lower } from "./lower.ts"
 import type { Cond, Literal, Order } from "./ops.ts"
 import { optimize, type QueryPlan, validateColumns } from "./plan.ts"
@@ -22,7 +22,7 @@ const compile = (plan: QueryPlan, table: Table) => {
   const key = JSON.stringify(plan)
   const hit = tableCache.get(key)
   if (hit) return hit
-  const source = emitProgram(lower(plan, table))
+  const source = emitJs(lower(plan, table))
   // SAFETY: `lower` emits this callable shape. Its output contract assumes
   // that the supplied rows and parameters satisfy their declared schema.
   const run = new Function(`${source}\nreturn query`)() as Compiled<object>

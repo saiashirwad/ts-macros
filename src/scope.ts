@@ -1,8 +1,9 @@
 import type { BindingDeclaration, FunctionDeclaration, TypeDeclaration } from "./declaration.ts"
 import type * as Expr from "./expr.ts"
-import type { BindingId, ValueBinding } from "./node.ts"
+import { type BindingId, isType, type ValueBinding } from "./node.ts"
 import type { Statement } from "./statement.ts"
-import { annotations, children, type ValueNode, walk, walkType } from "./walk.ts"
+import type { AnyTypeParam } from "./types/nodes.ts"
+import { annotations, children, freeTypeParams, type ValueNode, walk, walkType } from "./walk.ts"
 
 export interface ScopeVisitor<Scope> {
   enter(bindings: ReadonlyArray<ValueBinding>, parent: Scope): Scope
@@ -57,8 +58,28 @@ export const visitScopes = <Scope>(statements: ReadonlyArray<Statement<"built">>
   visitBlock(statements, initial)
 }
 
+const validateTypeParams = (node: ValueNode, parent: ReadonlyMap<string, AnyTypeParam>): void => {
+  const params: readonly AnyTypeParam[] = node.kind === "function-declaration" || node.kind === "arrow"
+    ? node.typeParams
+    : node.kind === "type-declaration"
+    ? node.params
+    : []
+  const scope = params.length === 0 ? parent : new Map([...parent, ...params.map((p) => [p.name, p] as const)])
+  for (const type of [...annotations(node), ...params.flatMap((p) => p.extends === undefined ? [] : [p.extends])]) {
+    for (const ref of freeTypeParams(type)) {
+      const binder = scope.get(ref.name)
+      if (!binder) throw new Error(`type parameter "${ref.name}" does not resolve to an in-scope binder`)
+      // Parsed IR uses lexical names. Live callbacks also preserve the identity of the parameter they received.
+      if (isType(ref) && isType(binder) && binder !== ref) throw new Error(`type parameter "${ref.name}" refers to a different binder`)
+    }
+  }
+  children(node).forEach((child) => validateTypeParams(child, scope))
+}
+
 export const validateScopes = (statements: ReadonlyArray<Statement<"built">>): void => {
   const declared = new Set<BindingId>()
+  const typeParams = new Map<string, AnyTypeParam>()
+  statements.forEach((statement) => validateTypeParams(statement, typeParams))
 
   visitScopes(statements, new Set<BindingId>(), {
     enter: (bindings, parent) => {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
+import { nodeOf } from "ts-macros/ir"
 
 const constructors = [$.lift<any>, $.object<any>]
 
@@ -36,7 +37,7 @@ test("object lifting rejects unsupported prototypes and descriptors consistently
 })
 
 test("object lifting preserves structure, metadata, child identity, and own special keys", () => {
-  const child = $.number(7)
+  const child = $.lift(7)
   const input = Object.freeze({
     2: "two",
     1: "one",
@@ -44,13 +45,13 @@ test("object lifting preserves structure, metadata, child identity, and own spec
     child,
     ["__proto__"]: "data",
   })
-  const lifted = $.lift(input)
-  const direct = $.object(input)
+  const lifted = nodeOf($.lift(input))
+  const direct = nodeOf($.object(input))
 
   assert.deepEqual(lifted, direct)
   assert.deepEqual(Object.keys(lifted.fields), ["1", "2", "nested", "child", "__proto__"])
-  assert.equal(lifted.fields.child, child)
-  assert.equal(lifted.fields.nested.fields.items.elements[0], child)
+  assert.equal(lifted.fields.child, nodeOf(child))
+  assert.equal(lifted.fields.nested.fields.items.elements[0], nodeOf(child))
   assert.equal(lifted.fields.nested.kind, "object")
   assert.equal(lifted.fields.nested.fields.items.kind, "array")
   assert.equal(lifted.type?.kind, "object")

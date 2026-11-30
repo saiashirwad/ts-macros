@@ -15,6 +15,7 @@ export const children = (node: ValueNode): ReadonlyArray<ValueNode> => {
     nodes.filter((child) => child !== undefined) as ValueNode[]
   switch (node.kind) {
     case "literal":
+    case "undefined":
     case "ref":
     case "external":
     case "param":
@@ -148,7 +149,7 @@ export const typeChildren = (type: Type.Type<any>): ReadonlyArray<Type.Type<any>
     case "tuple":
       return node.items
     case "function":
-      return node.rest === undefined ? [...node.params, node.return] : [...node.params, node.return, node.rest]
+      return [...node.params.map((item, index) => Type.functionParam(item, index).type), node.return]
     case "indexed-access":
       return [node.object, node.key]
     case "keyof":
@@ -164,6 +165,25 @@ export const typeChildren = (type: Type.Type<any>): ReadonlyArray<Type.Type<any>
       return node.args
     default:
       return absurd(node)
+  }
+}
+
+/** Parameter references whose binder lies outside this type. */
+export function* freeTypeParams(type: Type.Type<any>): Generator<Type.AnyTypeParam> {
+  const node = type as Type.AnyType
+  if (node.kind === "param") {
+    yield node
+  } else if (node.kind === "mapped") {
+    yield* freeTypeParams(node.source)
+    for (const param of freeTypeParams(node.body)) if (param.name !== node.key) yield param
+  } else if (node.kind === "conditional") {
+    yield* freeTypeParams(node.check)
+    yield* freeTypeParams(node.extends)
+    const names = new Set(Type.inferredParams(node.extends).map((param) => param.name))
+    for (const param of freeTypeParams(node.then)) if (!names.has(param.name)) yield param
+    yield* freeTypeParams(node.else)
+  } else {
+    for (const child of typeChildren(node)) yield* freeTypeParams(child)
   }
 }
 

@@ -55,6 +55,7 @@ const annotate = (statements: ReadonlyArray<Statement>): Statement<"built">[] =>
     const n = node as AnyExpr
     switch (n.kind) {
       case "literal":
+      case "undefined":
         return n
       case "external":
         return n

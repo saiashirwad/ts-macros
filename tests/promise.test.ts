@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
+import type { Inferred, Op, Variable } from "../src/types/core.ts"
 import type { Abstract, Equal, Generic, Generics } from "../src/types/core.ts"
-import { emitProgram } from "../targets/ts.ts"
 import { assertType } from "./typing.ts"
 
 type ExpectedPromise<A> = Abstract<[A]> extends true ? Generic<"Promise", [A]> : Generics<[A]>["Promise"]
@@ -18,17 +19,17 @@ test("Promise denotations reduce concrete arguments and retain symbolic argument
     any,
     never,
     unknown,
-    $.Variable<"T">,
-    $.Variable<"T"> & number,
-    $.Inferred<"U">,
+    Variable<"T">,
+    Variable<"T"> & number,
+    Inferred<"U">,
     Promise<number>,
-    Promise<$.Variable<"T">>,
-    Generic<"Promise", [$.Variable<"T">]>,
-    { value: $.Variable<"T"> },
-    $.Op<"keyof", [$.Variable<"T">]>,
-    [unknown, $.Variable<"T">],
-    (value: $.Variable<"T">) => number,
-    $.Variable<"T"> | boolean,
+    Promise<Variable<"T">>,
+    Generic<"Promise", [Variable<"T">]>,
+    { value: Variable<"T"> },
+    Op<"keyof", [Variable<"T">]>,
+    [unknown, Variable<"T">],
+    (value: Variable<"T">) => number,
+    Variable<"T"> | boolean,
   ]
   assertType<Equal<PromiseChecks<Cases>[number], true>>()
 })
@@ -41,8 +42,8 @@ test("Promise metadata, alias application, and infer patterns preserve their arg
   assert.deepEqual(symbolic.args, [T])
 
   const program = $.build(function*() {
-    const Wrap = yield* $.type("Wrap", { params: [T], body: symbolic })
-    const wrapped = $.Apply(Wrap, [$.Number])
+    const Wrap = yield* $.type("Wrap", { params: [T], body: () => symbolic })
+    const wrapped = Wrap($.Number)
     assertType<Equal<$.TypeDenotes<typeof wrapped>, Promise<number>>>()
     yield* $.type("Wrapped", wrapped)
     const nested = $.Promise($.Promise($.Number))
@@ -50,14 +51,14 @@ test("Promise metadata, alias application, and infer patterns preserve their arg
     yield* $.type("Nested", nested)
     const Unwrap = yield* $.type("Unwrap", {
       params: [T],
-      body: $.Conditional(T, $.Promise($.Infer("U")), $.TypeParam("U"), T),
+      body: ({ T }) => $.Conditional(T, $.Promise($.Infer("U")), ({ U }) => U, T),
     })
-    const unwrapped = $.Apply(Unwrap, [nested])
+    const unwrapped = Unwrap(nested)
     assertType<Equal<$.TypeDenotes<typeof unwrapped>, Promise<number>>>()
     return yield* $.type("Unwrapped", unwrapped)
   })
   assert.equal(
-    emitProgram(program),
+    emitTs(program),
     "type Wrap<T> = Promise<T>;\ntype Wrapped = Wrap<number>;\ntype Nested = Promise<Promise<number>>;\ntype Unwrap<T> = T extends Promise<infer U> ? U : T;\ntype Unwrapped = Unwrap<Promise<Promise<number>>>;",
   )
 })

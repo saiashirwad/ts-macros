@@ -1,4 +1,4 @@
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
 
 const repro = () => {
   const returns = Math.random() < 2 ? $.String : $.Number
@@ -23,7 +23,7 @@ const repro = () => {
     returns,
     body: function*() {
       yield* $.return(1)
-      return $.hostValue<never>("unreachable")
+      return $.external<never>("unreachable")
     },
   })
   // @ts-expect-error early returns must also satisfy every possible annotation
@@ -46,7 +46,7 @@ const repro = () => {
       },
     })
     // @ts-expect-error absent annotations widen the plain return to string
-    return yield* $.const("actual", $.call(fn), $.Literal("A"))
+    return yield* $.const("actual", fn(), $.Literal("A"))
   })
   const annotation = $.Object({ ok: $.Literal(true) })
   const optionalObject = Math.random() < 2 ? undefined : annotation
@@ -58,7 +58,7 @@ const repro = () => {
       },
     })
     // @ts-expect-error absent annotations widen the plain field to boolean
-    return yield* $.const("actual", $.call(fn), annotation)
+    return yield* $.const("actual", fn(), annotation)
   })
   const optionalArrow = $.arrow({
     returns: optionalLiteral,
@@ -67,6 +67,6 @@ const repro = () => {
     },
   })
   // @ts-expect-error arrows also account for unannotated inference
-  $.const("actual", $.call(optionalArrow), $.Literal("A"))
+  $.const("actual", optionalArrow(), $.Literal("A"))
 }
 void repro

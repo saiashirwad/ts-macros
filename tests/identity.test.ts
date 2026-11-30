@@ -1,40 +1,42 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
+import { nodeOf } from "ts-macros/ir"
+import type { AnyType, TypeRef } from "ts-macros/ir"
 import { sameType } from "../src/types/algebra.ts"
-import { emitProgram } from "../targets/ts.ts"
 
 const literalValue = (type: $.Type<any> | undefined): string | number | bigint | boolean | null =>
-  (type as $.AnyType | undefined)?.kind === "literal" ? (type as $.Literal).value : null
+  (type as AnyType | undefined)?.kind === "literal" ? (type as $.Literal).value : null
 
 test("shadowed bindings keep distinct identities and types", () => {
-  let outer!: $.Ref<number, any, any>
-  let inner!: $.Ref<string, any, any>
+  let outer!: $.Ref<number, "fresh">
+  let inner!: $.Ref<string, "fresh">
   $.build(function*() {
-    outer = yield* $.const("value", $.number(1))
-    yield* $.if($.boolean(true), function*() {
-      inner = yield* $.const("value", $.string("inner"))
-      yield* $.do($.call($.hostValue<any>("use"), outer, inner))
+    outer = yield* $.const("value", $.lift(1))
+    yield* $.if($.lift(true), function*() {
+      inner = yield* $.const("value", $.lift("inner"))
+      yield* $.do($.external<(...args: unknown[]) => void>("use")(outer, inner))
     })
     return outer
   })
 
-  assert.notEqual(outer.id, inner.id)
-  assert.equal(literalValue(outer.type), 1)
-  assert.equal(literalValue(inner.type), "inner")
+  assert.notEqual(nodeOf(outer).id, nodeOf(inner).id)
+  assert.equal(literalValue(nodeOf(outer).type), 1)
+  assert.equal(literalValue(nodeOf(inner).type), "inner")
 })
 
 test("local bindings are freshened around imported names", () => {
-  const imported = $.hostImport<{ readonly read: () => string }>("files", "files")
+  const imported = $.external<{ readonly read: () => string }>("files", { from: "files" })
   const program = $.build(function*() {
-    const local = yield* $.const("files", $.number(1))
-    yield* $.do($.call($.prop(imported, "read")))
+    const local = yield* $.const("files", $.lift(1))
+    yield* $.do(imported.read())
     return local
   })
 
   const expected = `import * as files from "files";\nconst files_2 = 1;\nfiles.read();`
-  assert.equal(emitProgram(program), expected)
+  assert.equal(emitTs(program), expected)
 })
 
 test("a helper may declare the same const hint twice in one scope", () => {
@@ -47,15 +49,16 @@ test("a helper may declare the same const hint twice in one scope", () => {
     yield* $.const("sum", $.add(first, second))
     return { first, second }
   })
-  assert.notEqual(program.result.first.id, program.result.second.id)
-  assert.equal(emitProgram(program), "const tmp = 1;\nconst tmp_2 = 1;\nconst sum = tmp + tmp_2;")
+  assert.notEqual(nodeOf(program.result.first).id, nodeOf(program.result.second).id)
+  assert.equal(emitTs(program), "const tmp = 1;\nconst tmp_2 = 1;\nconst sum = tmp + tmp_2;")
 })
 
 test("a helper may declare the same alias hint twice in one scope", () => {
   function* helper() {
     const alias = yield* $.type("Tmp", { params: [$.TypeParam("T")], body: ({ T }) => $.Array(T) })
-    yield* $.const("tmp", [1], $.Apply(alias, [$.Number]))
-    return alias
+    const numbers = alias($.Number)
+    yield* $.const("tmp", [1], numbers)
+    return numbers
   }
   const program = $.build(function*() {
     const first = yield* helper()
@@ -64,17 +67,17 @@ test("a helper may declare the same alias hint twice in one scope", () => {
   })
   assert.notEqual(program.result.first.id, program.result.second.id)
   assert.equal(sameType(program.result.first, program.result.second), false)
-  assert.equal(emitProgram(program), "type Tmp<T> = T[];\nconst tmp: Tmp<number> = [1];\ntype Tmp_2<T> = T[];\nconst tmp_2: Tmp_2<number> = [1];")
+  assert.equal(emitTs(program), "type Tmp<T> = T[];\nconst tmp: Tmp<number> = [1];\ntype Tmp_2<T> = T[];\nconst tmp_2: Tmp_2<number> = [1];")
 })
 
 test("alias renaming avoids mapped-type keys", () => {
   const program = $.build(function*() {
     yield* $.const("A", 0)
     const a = yield* $.type("A", $.Number)
-    const m = yield* $.type("M", $.Mapped("A_2", $.Object({ a: $.String }), a))
+    const m = yield* $.type("M", $.Mapped("A_2", $.Object({ a: $.String }), () => a))
     return yield* $.const("actual", { a: 1 }, m)
   })
-  assert.equal(emitProgram(program), "const A = 0;\ntype A_3 = number;\ntype M = { [A_2 in keyof { a: string }]: A_3 };\nconst actual: M = { a: 1 };")
+  assert.equal(emitTs(program), "const A = 0;\ntype A_3 = number;\ntype M = { [A_2 in keyof { a: string }]: A_3 };\nconst actual: M = { a: 1 };")
 })
 
 test("alias renaming avoids infer binders", () => {
@@ -84,9 +87,9 @@ test("alias renaming avoids infer binders", () => {
       params: [$.TypeParam("T")],
       body: ({ T }) => $.Array(T),
     })
-    return yield* $.type("M", $.Conditional($.String, $.Infer("A_2"), $.Apply(a, [$.Number]), $.Never))
+    return yield* $.type("M", $.Conditional($.String, $.Infer("A_2"), () => a($.Number), $.Never))
   })
-  assert.equal(emitProgram(program), "const A = 0;\ntype A_3<T> = T[];\ntype M = string extends (infer A_2) ? A_3<number> : never;")
+  assert.equal(emitTs(program), "const A = 0;\ntype A_3<T> = T[];\ntype M = string extends (infer A_2) ? A_3<number> : never;")
 })
 
 test("alias renaming avoids type parameters", () => {
@@ -98,11 +101,11 @@ test("alias renaming avoids type parameters", () => {
       body: () => $.Array(a),
     })
   })
-  assert.equal(emitProgram(program), "const A = 0;\ntype A_3 = number;\ntype M<A_2> = A_3[];")
+  assert.equal(emitTs(program), "const A = 0;\ntype A_3 = number;\ntype M<A_2> = A_3[];")
 })
 
 test("alias references cannot escape their block", () => {
-  let alias!: $.TypeRef<string>
+  let alias!: TypeRef<string>
   assert.throws(() =>
     $.build(function*() {
       yield* $.if(true, function*() {
@@ -111,4 +114,35 @@ test("alias references cannot escape their block", () => {
       yield* $.const("value", "x", alias)
       return null
     }), /does not resolve to an in-scope binding/)
+})
+
+test("calling a generic alias outside its scope still refers to its declaration", () => {
+  const Result = $.build(function*() {
+    return yield* $.type("Result", { params: [$.TypeParam("T")], body: ({ T }) => T })
+  }).result
+  assert.throws(() =>
+    $.build(function*() {
+      yield* $.type("Result", $.String)
+      yield* $.let("value", Result($.String))
+    }), /reference to "Result" does not resolve to an in-scope binding/)
+})
+
+test("callback-bound types cannot escape or capture a same-named outer parameter", () => {
+  const row = $.Object({ a: $.Number })
+  let escaped: $.Type<unknown> = $.Unknown
+  $.Mapped("K", row, (key) => (escaped = key))
+  assert.throws(() =>
+    $.build(function*() {
+      yield* $.type("Escaped", escaped)
+    }), /type parameter "K" does not resolve/)
+
+  assert.throws(() => $.Mapped("K", row, (outer) => $.Mapped("K", row, () => outer)), /"K" is shadowed/)
+  assert.throws(
+    () => $.Conditional($.String, $.Infer("U"), ({ U }) => $.Conditional($.Number, $.Infer("U"), () => U, $.Never), $.Never),
+    /"U" is shadowed/,
+  )
+  assert.throws(() =>
+    $.build(function*() {
+      yield* $.type("Unbound", $.TypeParam("Missing"))
+    }), /type parameter "Missing" does not resolve/)
 })

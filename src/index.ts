@@ -1,7 +1,75 @@
-export * from "./declaration.ts"
-export * from "./expr.ts"
-export * from "./ffi.ts"
-export * from "./guard.ts"
-export * from "./program.ts"
-export * from "./statement.ts"
-export * from "./types/index.ts"
+// Make IR types nameable when another package exports an inferred authoring fragment.
+import type {} from "./ir.ts"
+export { const, fn, let, type } from "./declaration.ts"
+export {
+  add,
+  and,
+  array,
+  arrow,
+  checkedProp,
+  cond,
+  div,
+  eq,
+  external,
+  gt,
+  gte,
+  type In,
+  index,
+  instantiate,
+  lift,
+  lt,
+  lte,
+  mod,
+  mul,
+  neg,
+  neq,
+  not,
+  object,
+  optional,
+  or,
+  param,
+  prop,
+  rest,
+  sub,
+  template,
+  typeof,
+  undefined,
+} from "./expr.ts"
+export { type Guard, hasOwn, in, instanceOf, isArray, isEq, isTypeof, notNullish, predicate } from "./guard.ts"
+export { build, type Program } from "./program.ts"
+export type { Denotes, Expr, Ref } from "./proxy.ts"
+export { assign, break, continue, do, forOf, guard, if, type NonLoopStatement, return, throw, while, type WriteType } from "./statement.ts"
+export type { Type, TypeDenotes } from "./types/core.ts"
+export {
+  Any,
+  Array,
+  BigInt,
+  Boolean,
+  Conditional,
+  External,
+  Function,
+  IndexedAccess,
+  Infer,
+  Intersection,
+  KeyOf,
+  Literal,
+  Mapped,
+  Never,
+  NonPrimitive,
+  Null,
+  Number,
+  Object,
+  Optional,
+  Promise,
+  Readonly,
+  ReadonlyArray,
+  String,
+  Symbol,
+  Template,
+  Tuple,
+  TypeParam,
+  Undefined,
+  Union,
+  Unknown,
+  Void,
+} from "./types/nodes.ts"

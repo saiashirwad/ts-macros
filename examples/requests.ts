@@ -1,5 +1,5 @@
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
 export const program = $.build(function*() {
   const Result = yield* $.type("Result", {
@@ -13,12 +13,12 @@ export const program = $.build(function*() {
 
   const Unwrap = yield* $.type("Unwrap", {
     params: [$.TypeParam("T")],
-    body: ({ T }) => $.Conditional(T, $.Promise($.Infer("U")), $.TypeParam("U"), T),
+    body: ({ T }) => $.Conditional(T, $.Promise($.Infer("U")), ({ U }) => U, T),
   })
 
   const Fields = yield* $.type("Fields", {
     params: [$.TypeParam("T")],
-    body: ({ T }) => $.Mapped("K", T, $.Object({ raw: $.IndexedAccess(T, $.TypeParam("K")) })),
+    body: ({ T }) => $.Mapped("K", T, (K) => $.Object({ raw: $.IndexedAccess(T, K) })),
   })
 
   const At = yield* $.type("At", {
@@ -39,19 +39,16 @@ export const program = $.build(function*() {
     $.Template(["/", ""], $.Union($.Literal("users"), $.Literal("health"))),
   )
 
-  const UserFields = yield* $.type("UserFields", $.Apply(Fields, [Query]))
-  const Id = yield* $.type("Id", $.Apply(At, [Query, $.Literal("id")]))
-  const Parsed = yield* $.type("Parsed", $.Apply(Result, [UserFields, $.Number]))
-  const Settled = yield* $.type("Settled", $.Apply(Unwrap, [$.Promise(Parsed)]))
+  const UserFields = yield* $.type("UserFields", Fields(Query))
+  const Id = yield* $.type("Id", At(Query, $.Literal("id")))
+  const Parsed = yield* $.type("Parsed", Result(UserFields, $.Number))
+  const Settled = yield* $.type("Settled", Unwrap($.Promise(Parsed)))
 
-  const Selected = $.TypeParam("T", UserFields)
   const select = yield* $.fn("select", {
-    typeParams: [Selected],
-    params: [$.param("fields", Selected)],
-    returns: Selected,
-    body: function*({ fields }) {
-      return fields
-    },
+    typeParams: [$.TypeParam("T", UserFields)],
+    params: ({ T }) => [$.param("fields", T)],
+    returns: ({ T }) => T,
+    body: ({ fields }) => fields,
   })
 
   const parse = yield* $.fn("parse", {
@@ -75,29 +72,27 @@ export const program = $.build(function*() {
     params: [$.param("fields", UserFields), $.param("route", Route)],
     returns: $.String,
     body: function*({ fields, route }) {
-      const id = yield* $.const("id", $.prop($.prop(fields, "id"), "raw"), Id)
-      return $.template(["", " ", ""], route, id)
+      const id = yield* $.const("id", fields.id.raw, Id)
+      return $.template`${route} ${id}`
     },
   })
 
   const settle = yield* $.fn("settle", {
     params: [$.param("raw", $.String), $.param("limit", $.Number)],
     returns: Settled,
-    body: function*({ raw, limit }) {
-      return $.call(parse, raw, limit)
-    },
+    body: ({ raw, limit }) => parse(raw, limit),
   })
 
   const user = yield* $.const("user", {
     id: { raw: "u_1" },
     limit: { raw: 20 },
   }, UserFields)
-  const chosen = yield* $.const("chosen", $.call($.instantiate(select, UserFields), user))
-  const line = yield* $.const("line", $.call(present, chosen, "/users"))
-  const outcome = yield* $.const("outcome", $.call(settle, "u_1", 20))
+  const chosen = yield* $.const("chosen", $.instantiate(select, UserFields)(user))
+  const line = yield* $.const("line", present(chosen, "/users"))
+  const outcome = yield* $.const("outcome", settle("u_1", 20))
 
   // @ts-expect-error - Result's E must extend number
-  $.Apply(Result, [$.String, $.String])
+  Result($.String, $.String)
   // @ts-expect-error - select's T must extend UserFields
   $.instantiate(select, $.String)
 
@@ -122,4 +117,4 @@ export const typeChecks = (chosen: Chosen, line: Line, outcome: Outcome): void =
   const _stillWrapped: Promise<ParsedValue> = outcome
 }
 
-console.log(emitProgram(program))
+console.log(emitTs(program))

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
-import { assertType, expectTypeOf } from "./typing.ts"
-import type { Equal } from "./typing.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
+import { nodeOf } from "ts-macros/ir"
+import type { FunctionImpl } from "../src/declaration.ts"
+import { isType } from "../src/node.ts"
+import { expectTypeOf } from "./typing.ts"
 
 test("binding declarations and references agree on annotations, widening, and freshness", () => {
   const annotation = $.Union($.Number, $.String)
@@ -31,10 +33,10 @@ test("binding declarations and references agree on annotations, widening, and fr
     assert.deepEqual(yielded.value, builder.declaration)
     const returned = iterator.next()
     assert.ok(returned.done)
-    assert.deepEqual(returned.value.type, type)
-    assert.equal(returned.value.id, builder.declaration.id)
-    assert.equal(returned.value.mutable, mutable)
-    assert.equal(returned.value.fresh, fresh)
+    assert.deepEqual(nodeOf(returned.value).type, type)
+    assert.equal(nodeOf(returned.value).id, builder.declaration.id)
+    assert.equal(nodeOf(returned.value).mutable, mutable)
+    assert.equal(nodeOf(returned.value).fresh, fresh)
   }
 
   const program = $.build(function*() {
@@ -51,7 +53,7 @@ test("binding declarations and references agree on annotations, widening, and fr
     return literal
   })
   assert.equal(
-    emitProgram(program),
+    emitTs(program),
     "let uninitialized: number;\nlet mutable = 1;\nconst literal = 1;\nlet annotatedLet: number | string = 1;\nconst annotatedConst: number | string = 1;",
   )
 })
@@ -70,13 +72,21 @@ test("type alias bodies are resolved once at construction and keep parameter ide
   assert.equal(runs, 1)
 
   const program = $.build(function*() {
-    yield* $.type("Count", $.Number)
-    yield* $.type("Named", { params: [T], body: T })
-    return yield* alias
+    const Count = yield* $.type("Count", $.Number)
+    const Named = yield* $.type("Named", { params: [], body: () => Count })
+    const Box = yield* alias
+    return { Count, Named, Box }
   })
-  expectTypeOf<$.TypeDenotes<typeof program.result>>().toEqualTypeOf<$.Declared<[typeof T], { value: $.Variable<"T"> & string }>>()
+  const { Count, Named, Box } = program.result
+  assert.ok(isType(Count) && isType(Named))
+  assert.equal(isType(Box), false)
+  const boxed = Box($.Literal("text"))
+  assert.ok(isType(boxed))
+  assert.equal(boxed.id, alias.declaration.id)
+  expectTypeOf<$.TypeDenotes<typeof Named>>().toEqualTypeOf<number>()
+  expectTypeOf<$.TypeDenotes<typeof boxed>>().toEqualTypeOf<{ value: "text" }>()
   assert.equal(runs, 1)
-  assert.equal(emitProgram(program), "type Count = number;\ntype Named<T extends string> = T;\ntype Box<T extends string> = { value: T };")
+  assert.equal(emitTs(program), "type Count = number;\ntype Named = Count;\ntype Box<T extends string> = { value: T };")
 })
 
 test("type alias callbacks reject non-type results at construction", () => {
@@ -96,14 +106,13 @@ test("pending functions retain raw final values until body materialization", () 
     return "A"
   }
   const builder = $.fn("raw", { body })
-  const implementation: $.FunctionImpl<[]> = builder.declaration.impl
-  assertType<Equal<ReturnType<typeof builder.declaration.impl>, Generator<$.NonLoopStatement, unknown, unknown>>>()
+  const implementation: FunctionImpl<[]> = builder.declaration.impl
   assert.equal(implementation, body)
   const declarations = builder[Symbol.iterator]()
   declarations.next()
   declarations.next()
   assert.equal(runs, 0)
-  const raw = builder.declaration.impl({})
+  const raw = body()
   assert.equal(runs, 0)
   assert.deepEqual(raw.next(), { value: "A", done: true })
   assert.equal(runs, 1)
@@ -119,5 +128,29 @@ test("pending functions retain raw final values until body materialization", () 
   assert.ok(returned?.kind === "return")
   assert.equal(returned.value.kind, "literal")
   assert.deepEqual(declaration.type?.return, $.String)
-  assert.equal(emitProgram(program), "function raw() {\n  return \"A\";\n}")
+  assert.equal(emitTs(program), "function raw() {\n  return \"A\";\n}")
+})
+
+test("expression bodies preserve function laziness, arrow eagerness, and empty returns", () => {
+  let calls = 0
+  const body = () => {
+    calls++
+    return $.lift(1)
+  }
+  const fn = $.fn("one", { returns: $.Number, body })
+  const arrow = $.arrow({ returns: $.Number, body })
+  assert.equal(calls, 1)
+  const program = $.build(function*() {
+    const one = yield* fn
+    yield* $.const("arrow", arrow)
+    const empty = yield* $.fn("empty", { body: () => {} })
+    const value = yield* $.fn("value", { body: () => $.undefined })
+    expectTypeOf<$.Denotes<typeof empty>>().toEqualTypeOf<() => void>()
+    expectTypeOf<$.Denotes<typeof value>>().toEqualTypeOf<() => undefined>()
+    expectTypeOf(nodeOf(one).type.return).toEqualTypeOf<typeof $.Number>()
+    expectTypeOf(nodeOf(arrow).type.return).toEqualTypeOf<typeof $.Number>()
+    return one
+  })
+  assert.equal(calls, 2)
+  assert.match(emitTs(program), /function empty\(\) \{\}/)
 })

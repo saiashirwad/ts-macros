@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
 test("empty-array initializers require an annotation", () => {
   assert.throws(() => {
@@ -33,5 +33,5 @@ test("annotated empty initializers and unannotated empty returns remain valid", 
       },
     })
   })
-  assert.equal(emitProgram(program), "const xs: string[] = [];\nlet ys: number[] = [];\nfunction empty() {\n  return [];\n}")
+  assert.equal(emitTs(program), "const xs: string[] = [];\nlet ys: number[] = [];\nfunction empty() {\n  return [];\n}")
 })

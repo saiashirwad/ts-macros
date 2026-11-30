@@ -1,4 +1,4 @@
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
 
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 const check = <T extends true>(_value: T): void => {}
@@ -14,16 +14,16 @@ interface NumericApi {
   }
 }
 
-const fs = $.hostImport<FileSystem>("node:fs", "fs")
-const api = $.hostValue<NumericApi>("api")
-const readFile = $.prop(fs, "readFile")
-const scale = $.prop(api, "scale")
-const matrix = $.prop(api, "matrix")
-const text = $.call(readFile, "input.txt")
-const scaled = $.call(scale, 2)
-const matrixSum = $.call($.prop($.call(matrix, 2, 2), "sum"))
+const fs = $.external<FileSystem>("fs", { from: "node:fs" })
+const api = $.external<NumericApi>("api")
+const readFile = fs.readFile
+const scale = api.scale
+const matrix = api.matrix
+const text = readFile("input.txt")
+const scaled = scale(2)
+const matrixSum = matrix(2, 2).sum()
 const record = $.object({ count: 1, label: "ok" })
-const recordCount = $.prop(record, "count")
+const recordCount = record.count
 const sum = $.add(1, 2)
 const comparison = $.gte(sum, scaled)
 const shortCircuit = $.and(true, 1)
@@ -36,9 +36,9 @@ check<Equal<$.Denotes<typeof sum>, number>>(true)
 check<Equal<$.Denotes<typeof comparison>, boolean>>(true)
 check<Equal<$.Denotes<typeof shortCircuit>, 1>>(true)
 // @ts-expect-error - readFile takes a string
-$.call(readFile, 1)
+readFile(1)
 // @ts-expect-error - scale takes a number
-$.call(scale, "two")
+scale("two")
 
 export const program = $.build(function*() {
   const mutable = yield* $.let("mutable", 1)
@@ -57,8 +57,8 @@ export const program = $.build(function*() {
   })
 
   const target = yield* $.let("target", $.Object({ id: $.Readonly($.Number), count: $.Number }))
-  const writable = $.prop(target, "count")
-  const readonly = $.prop(target, "id")
+  const writable = target.count
+  const readonly = target.id
   check<Equal<$.WriteType<typeof writable>, number>>(true)
   check<Equal<$.Denotes<typeof readonly>, number>>(true)
   yield* $.assign(writable, 1)
@@ -66,26 +66,21 @@ export const program = $.build(function*() {
   const labeler = yield* $.fn("labeler", {
     params: [$.param("value", $.Number)],
     returns: $.String,
-    body: function*() {
-      return "ok"
-    },
+    body: () => "ok",
   })
-  const label = $.call(labeler, 1)
+  const label = labeler(1)
   check<Equal<$.Denotes<typeof label>, string>>(true)
   // @ts-expect-error - labeler takes a number
-  $.call(labeler, "one")
+  labeler("one")
 
-  const T = $.TypeParam("T")
   const identity = yield* $.fn("identity", {
-    typeParams: [T],
-    params: [$.param("value", T)],
-    returns: T,
-    body: function*({ value }) {
-      return value
-    },
+    typeParams: [$.TypeParam("T")],
+    params: ({ T }) => [$.param("value", T)],
+    returns: ({ T }) => T,
+    body: ({ value }) => value,
   })
   const numberIdentity = $.instantiate(identity, $.Number)
-  const identityResult = $.call(numberIdentity, 1)
+  const identityResult = numberIdentity(1)
   check<Equal<$.Denotes<typeof identityResult>, number>>(true)
 
   return target

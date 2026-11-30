@@ -1,4 +1,6 @@
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
+import { binary } from "../src/expr.ts"
+import type { Typeof } from "../src/guard.ts"
 import type { Equal, ExactCase } from "./typing.ts"
 
 export const rawObject = $.object({ a: 1 })
@@ -7,67 +9,67 @@ export const emptyArray = $.array()
 type Tree = { value: number; children: Tree[] }
 const tree: Tree = { value: 1, children: [] }
 
-const guarded = <A, Out>(type: $.Type<A>, guard: (input: $.Ref<A, true>) => $.Guard<Out>, ambient: string = "") => {
-  let expression: $.Ref<Out, false> | undefined
+const guarded = <A, Out>(type: $.Type<A>, guard: (input: $.Expr<A, "described">) => $.Guard<Out>, ambient: string = "") => {
+  let expression: $.Ref<Out> | undefined
   const program = $.build(function*() {
-    const input = yield* $.let("input", $.call($.hostValue<() => never>("fail")), type)
+    const input = yield* $.let("input", $.external<() => never>("fail")(), type)
     const fn = yield* $.fn("guarded", {
       body: function*() {
-        yield* $.ifGuard(guard(input), function*(narrowed) {
+        yield* $.if(guard(input), function*(narrowed) {
           expression = narrowed
           yield* $.return(narrowed)
         })
-        return $.call($.hostValue<() => never>("fail"))
+        return $.external<() => never>("fail")()
       },
     })
-    return yield* $.const("actual", $.call(fn))
+    return yield* $.const("actual", fn())
   })
   return { ambient: `declare function fail(): never; ${ambient}`, program, expression: expression! }
 }
 
-const isDate = $.hostValue<(value: unknown) => value is Date>("isDate")
+const isDate = $.external<(value: unknown) => value is Date>("isDate")
 const date = $.External<Date>("Date")
 const datePredicate = "declare function isDate(value: unknown): value is Date;"
-const isRow = $.hostValue<(value: unknown) => value is { x: number }>("isRow")
+const isRow = $.external<(value: unknown) => value is { x: number }>("isRow")
 const row = $.Object({ x: $.Number })
 const rowPredicate = "declare function isRow(value: unknown): value is { x: number };"
 
 const rejected = <A, Negative>(
   type: $.Type<A>,
-  guard: (input: $.Ref<A, true>) => $.Guard<any> & { readonly complement: $.Type<Negative>; readonly complementCheck?: readonly [] },
+  guard: (input: $.Expr<A, "described">) => $.Guard<any> & { readonly complement: $.Type<Negative>; readonly complementCheck?: readonly [] },
   ambient: string = "",
   native: boolean = true,
 ) => {
-  let expression: $.Ref<Negative, false> | undefined
+  let expression: $.Ref<Negative> | undefined
   const program = $.build(function*() {
-    const input = yield* $.let("input", $.call($.hostValue<() => never>("fail")), type)
+    const input = yield* $.let("input", $.external<() => never>("fail")(), type)
     const value = guard(input)
     const alias = yield* $.fn("alias", {
       body: function*() {
-        const builder = $.ifGuard(value, function*() {
+        const builder = $.if(value, function*() {
           yield* $.throw(0)
         })
-        yield* builder.elseGuard(
+        yield* builder.else(
           function*(rest) {
             expression = rest
             yield* $.return(rest)
           },
           "rest",
         )
-        return $.call($.hostValue<() => never>("fail"))
+        return $.external<() => never>("fail")()
       },
     })
     const nativeFalse = yield* $.fn("nativeFalse", {
       body: function*() {
-        yield* $.if(value.condition, function*() {
+        yield* $.if(value.test(input), function*() {
           yield* $.throw(0)
-        }).pipe($.else(function*() {
+        }).else(function*() {
           yield* $.return(input)
-        }))
-        return $.call($.hostValue<() => never>("fail"))
+        })
+        return $.external<() => never>("fail")()
       },
     })
-    return native ? yield* $.const("actual", $.call(nativeFalse)) : yield* $.const("actual", $.call(alias))
+    return native ? yield* $.const("actual", nativeFalse()) : yield* $.const("actual", alias())
   })
   return { ambient: `declare function fail(): never; ${ambient}`, program, expression: expression! }
 }
@@ -80,6 +82,29 @@ const taggedRows = $.Union(
 )
 
 export const cases = {
+  hasOwn: {
+    program: $.build(function*() {
+      const row = yield* $.const("row", $.object({}), $.Object({ value: $.Optional($.Number) }))
+      return yield* $.const("actual", $.hasOwn(row, "value"))
+    }),
+  },
+  guardedElseIfSameSubject: {
+    program: $.build(function*() {
+      return yield* $.fn("actual", {
+        params: [$.param("input", taggedRows)],
+        body: function*({ input }) {
+          yield* $.if($.isEq(input, "kind", "a"), function*(a) {
+            yield* $.return(a)
+          }).elseIf($.isEq(input, "kind", "a"), function*(again) {
+            yield* $.return(again)
+          }).else(function*(...[rest]) {
+            yield* $.return(rest)
+          })
+          return false
+        },
+      })
+    }),
+  },
   elseUnknownTypeof: rejected($.Unknown, (input) => $.isTypeof(input, "string")),
   elseUnknownNumber: rejected($.Unknown, (input) => $.isTypeof(input, "number")),
   elseUnknownBoolean: rejected($.Unknown, (input) => $.isTypeof(input, "boolean")),
@@ -109,23 +134,21 @@ export const cases = {
   elseMixedArray: rejected($.Union($.ReadonlyArray($.Number), $.Array($.String), $.Null), (input) => $.isArray(input)),
   elseTupleArray: rejected($.Union($.Tuple($.Number), $.String), (input) => $.isArray(input)),
   elseEq: rejected(taggedRows, (input) => $.isEq(input, "kind", "a")),
-  elseIn: rejected($.Union(row, $.Object({ y: $.String })), (input) => $.in(input, "x")),
-  elseOptionalIn: rejected(optionalRows, (input) => $.in(input, "a")),
-  elseUnlistedIn: rejected(optionalRows, (input) => $.in(input, "missing")),
-  elseObjectIn: rejected($.NonPrimitive, (input) => $.in(input, "missing")),
-  elseOwn: rejected(optionalRows, (input) => $.hasOwn(input, "a")),
-  elseOwnArray: rejected($.Array($.Number), (input) => $.hasOwn(input, "0")),
-  elseUnknownInstance: rejected($.Unknown, (input) => $.instanceOf(input, $.hostValue<typeof Date>("Date"), date)),
-  elseObjectInstance: rejected($.NonPrimitive, (input) => $.instanceOf(input, $.hostValue<typeof Date>("Date"), date)),
+  elseIn: rejected($.Union(row, $.Object({ y: $.String })), (input) => $.in("x", input)),
+  elseOptionalIn: rejected(optionalRows, (input) => $.in("a", input)),
+  elseUnlistedIn: rejected(optionalRows, (input) => $.in("missing", input)),
+  elseObjectIn: rejected($.NonPrimitive, (input) => $.in("missing", input)),
+  elseUnknownInstance: rejected($.Unknown, (input) => $.instanceOf(input, $.external<typeof Date>("Date"), date)),
+  elseObjectInstance: rejected($.NonPrimitive, (input) => $.instanceOf(input, $.external<typeof Date>("Date"), date)),
   elseNullableInstance: rejected(
     $.Union(date, $.Null, $.Undefined),
-    (input) => $.instanceOf(input, $.hostValue<typeof Date>("Date"), date),
+    (input) => $.instanceOf(input, $.external<typeof Date>("Date"), date),
   ),
   elseUnknownPredicate: rejected($.Unknown, (input) => $.predicate(isRow, input, row), rowPredicate),
-  elseExactInstance: rejected(date, (input) => $.instanceOf(input, $.hostValue<typeof Date>("Date"), date)),
+  elseExactInstance: rejected(date, (input) => $.instanceOf(input, $.external<typeof Date>("Date"), date)),
   elseAbstractInstance: rejected(
     $.Unknown,
-    (input) => $.instanceOf(input, $.hostValue<abstract new() => Date>("Ctor"), date),
+    (input) => $.instanceOf(input, $.external<abstract new() => Date>("Ctor"), date),
     "declare const Ctor: abstract new () => Date;",
   ),
   elseObjectPredicate: rejected($.NonPrimitive, (input) => $.predicate(isRow, input, row), rowPredicate),
@@ -134,36 +157,34 @@ export const cases = {
   elseExactPredicate: rejected(row, (input) => $.predicate(isRow, input, row), rowPredicate),
   elseUnknownUnionPredicate: rejected(
     $.Unknown,
-    (input) => $.predicate($.hostValue<(value: unknown) => value is string | number>("isScalar"), input, $.Union($.String, $.Number)),
+    (input) => $.predicate($.external<(value: unknown) => value is string | number>("isScalar"), input, $.Union($.String, $.Number)),
     "declare function isScalar(value: unknown): value is string | number;",
   ),
-  elseAndUnknown: rejected($.Unknown, (input) => $.allOf($.isTypeof(input, "object"), $.notNullish(input))),
+  elseAndUnknown: rejected($.Unknown, (input) => $.isTypeof(input, "object").and($.notNullish)),
   elseAndUnion: rejected(
     $.Union($.NonPrimitive, $.Null, $.String),
-    (input) => $.allOf($.isTypeof(input, "object"), $.notNullish(input)),
+    (input) => $.isTypeof(input, "object").and($.notNullish),
   ),
   elseAndReverse: rejected(
     $.Union($.NonPrimitive, $.Null, $.String),
-    (input) => $.allOf($.notNullish(input), $.isTypeof(input, "object")),
+    (input) => $.notNullish(input).and((value) => $.isTypeof(value, "object")),
   ),
-  elseAndIn: rejected(optionalRows, (input) => $.allOf($.in(input, "a"), $.hasOwn(input, "a"))),
-  elseAndInTypeof: rejected($.NonPrimitive, (input) => $.allOf($.in(input, "value"), $.isTypeof(input, "object"))),
-  elseAndEq: rejected(taggedRows, (input) => $.allOf($.isTypeof(input, "object"), $.isEq(input, "kind", "a"))),
+  elseAndInTypeof: rejected($.NonPrimitive, (input) => $.in("value", input).and((value) => $.isTypeof(value, "object"))),
+  elseAndEq: rejected(taggedRows, (input) => $.isTypeof(input, "object").and((value) => $.isEq(value, "kind", "a"))),
   elseAndArray: rejected(
     $.Union($.ReadonlyArray($.Number), $.Array($.String), $.Null),
-    (input) => $.allOf($.isArray(input), $.notNullish(input)),
+    (input) => $.isArray(input).and($.notNullish),
   ),
   elseAndNested: rejected(
     $.Unknown,
-    (input) => $.allOf($.isTypeof(input, "object"), $.allOf($.notNullish(input), $.notNullish(input))),
+    (input) => $.isTypeof(input, "object").and((value) => $.notNullish(value).and($.notNullish)),
   ),
   elseAliasNullish: rejected($.Unknown, (input) => $.notNullish(input), "", false),
   elseAndInstance: rejected(
     $.Unknown,
-    (input) => $.allOf($.instanceOf(input, $.hostValue<typeof Date>("Date"), date), $.notNullish(input)),
+    (input) => $.instanceOf(input, $.external<typeof Date>("Date"), date).and($.notNullish),
   ),
-  elseAndPredicate: rejected($.Unknown, (input) => $.allOf($.predicate(isRow, input, row), $.notNullish(input)), rowPredicate),
-  elseAndReadonlyOwn: rejected($.ReadonlyArray($.Number), (input) => $.allOf($.isArray(input), $.hasOwn(input, "0"))),
+  elseAndPredicate: rejected($.Unknown, (input) => $.predicate(isRow, input, row).and($.notNullish), rowPredicate),
   elseAliasMixedArray: rejected(
     $.Union($.ReadonlyArray($.Number), $.Array($.String), $.Null),
     (input) => $.isArray(input),
@@ -173,7 +194,7 @@ export const cases = {
   elseAliasEq: rejected(taggedRows, (input) => $.isEq(input, "kind", "a"), "", false),
   elseAliasAnd: rejected(
     $.Union($.NonPrimitive, $.Null, $.String),
-    (input) => $.allOf($.isTypeof(input, "object"), $.notNullish(input)),
+    (input) => $.isTypeof(input, "object").and($.notNullish),
     "",
     false,
   ),
@@ -181,16 +202,16 @@ export const cases = {
     program: $.build(function*() {
       const fn = yield* $.fn("read", {
         body: function*() {
-          const input = yield* $.const("input", $.null(), $.Union($.String, $.Number, $.Null))
-          yield* $.ifGuard($.isTypeof(input, "string"), function*() {
+          const input = yield* $.const("input", $.lift(null), $.Union($.String, $.Number, $.Null))
+          yield* $.if($.isTypeof(input, "string"), function*() {
             yield* $.throw(0)
-          }).elseGuard(function*(rest) {
+          }).else(function*(rest) {
             yield* $.return(rest)
           })
-          return $.call($.hostValue<() => never>("fail"))
+          return $.external<() => never>("fail")()
         },
       })
-      return yield* $.const("actual", $.call(fn))
+      return yield* $.const("actual", fn())
     }),
     ambient: "declare function fail(): never;",
   },
@@ -223,7 +244,7 @@ export const cases = {
           yield* $.forOf("item", items, function*(item) {
             yield* $.return(item)
           })
-          return $.call($.hostValue<() => never>("fail"))
+          return $.external<() => never>("fail")()
         },
       })
     }),
@@ -243,14 +264,14 @@ export const cases = {
     program: $.build(function*() {
       const items = yield* $.const("items", [1], $.ReadonlyArray($.Number))
       // @ts-expect-error readonly array length is readonly too
-      yield* $.assign($.prop(items, "length"), 2)
+      yield* $.assign(items.length, 2)
       return yield* $.const("actual", items)
     }),
   },
   readonlyArraySubstitution: {
     program: $.build(function*() {
       const list = yield* $.type("List", { params: [$.TypeParam("T")], body: ({ T }) => $.ReadonlyArray(T) })
-      return yield* $.const("actual", [1], $.Apply(list, [$.Number]))
+      return yield* $.const("actual", [1], list($.Number))
     }),
   },
   readonlyUnionIndex: {
@@ -272,7 +293,7 @@ export const cases = {
           yield* $.forOf("item", items, function*(item) {
             yield* $.return(item)
           })
-          return $.call($.hostValue<() => never>("fail"))
+          return $.external<() => never>("fail")()
         },
       })
     }),
@@ -282,7 +303,7 @@ export const cases = {
     program: $.build(function*() {
       const items = yield* $.let(
         "items",
-        $.call($.hostValue<() => never>("fail")),
+        $.external<() => never>("fail")(),
         $.Union($.ReadonlyArray($.Number), $.Array($.Number)),
       )
       // @ts-expect-error a possibly-readonly receiver cannot be written
@@ -299,7 +320,7 @@ export const cases = {
   ),
   guardAndMixedReadonlyArray: guarded(
     $.Union($.ReadonlyArray($.Number), $.Array($.String), $.Null),
-    (input) => $.allOf($.isArray(input), $.notNullish(input)),
+    (input) => $.isArray(input).and($.notNullish),
   ),
   guardUnknownFunction: guarded($.Unknown, (input) => $.isTypeof(input, "function")),
   guardObjectFunction: guarded($.NonPrimitive, (input) => $.isTypeof(input, "function")),
@@ -307,27 +328,27 @@ export const cases = {
   guardUnionFunction: guarded($.Union($.Function([$.Number], $.String), $.String, row), (input) => $.isTypeof(input, "function")),
   guardBroadUnionFunction: guarded($.Union($.NonPrimitive, $.Function([], $.Number)), (input) => $.isTypeof(input, "function")),
   guardFunctionTypeUnion: guarded(
-    $.Union($.External<$.Typeof<unknown, "function">>("Function"), $.Function([], $.Number)),
+    $.Union($.External<Typeof<unknown, "function">>("Function"), $.Function([], $.Number)),
     (input) => $.isTypeof(input, "function"),
   ),
   guardFunctionObject: guarded($.Function([], $.Number), (input) => $.isTypeof(input, "object")),
   guardFunctionUnionObject: guarded($.Union($.Function([], $.Number), row, $.Null), (input) => $.isTypeof(input, "object")),
-  guardAndFunction: guarded($.Unknown, (input) => $.allOf($.isTypeof(input, "function"), $.notNullish(input))),
-  guardUnknownInstance: guarded($.Unknown, (input) => $.instanceOf(input, $.hostValue<typeof Date>("Date"), date)),
-  guardObjectInstance: guarded($.NonPrimitive, (input) => $.instanceOf(input, $.hostValue<typeof Date>("Date"), date)),
+  guardAndFunction: guarded($.Unknown, (input) => $.isTypeof(input, "function").and($.notNullish)),
+  guardUnknownInstance: guarded($.Unknown, (input) => $.instanceOf(input, $.external<typeof Date>("Date"), date)),
+  guardObjectInstance: guarded($.NonPrimitive, (input) => $.instanceOf(input, $.external<typeof Date>("Date"), date)),
   guardNullableInstance: guarded(
     $.Union(date, $.Null, $.Undefined),
-    (input) => $.instanceOf(input, $.hostValue<typeof Date>("Date"), date),
+    (input) => $.instanceOf(input, $.external<typeof Date>("Date"), date),
   ),
   guardAbstractInstance: guarded(
     $.Unknown,
-    (input) => $.instanceOf(input, $.hostValue<abstract new(...args: any[]) => Date>("Ctor"), date),
+    (input) => $.instanceOf(input, $.external<abstract new(...args: any[]) => Date>("Ctor"), date),
     "declare const Ctor: abstract new (...args: any[]) => Date;",
   ),
   guardUnknownPredicate: guarded($.Unknown, (input) => $.predicate(isDate, input, date), datePredicate),
   guardUnknownUnionPredicate: guarded(
     $.Unknown,
-    (input) => $.predicate($.hostValue<(value: unknown) => value is string | number>("isScalar"), input, $.Union($.String, $.Number)),
+    (input) => $.predicate($.external<(value: unknown) => value is string | number>("isScalar"), input, $.Union($.String, $.Number)),
     "declare function isScalar(value: unknown): value is string | number;",
   ),
   guardObjectPredicate: guarded($.NonPrimitive, (input) => $.predicate(isDate, input, date), datePredicate),
@@ -340,14 +361,14 @@ export const cases = {
   guardIntersectionPredicate: guarded($.Object({ y: $.String }), (input) => $.predicate(isRow, input, row), rowPredicate),
   guardDisjointPredicate: guarded(
     $.String,
-    (input) => $.predicate($.hostValue<(value: unknown) => value is number>("isNumber"), input, $.Number),
+    (input) => $.predicate($.external<(value: unknown) => value is number>("isNumber"), input, $.Number),
     "declare function isNumber(value: unknown): value is number;",
   ),
   guardFilteredPredicate: guarded($.Union(row, $.Object({ y: $.String })), (input) => $.predicate(isRow, input, row), rowPredicate),
-  guardAndPredicate: guarded($.Unknown, (input) => $.allOf($.predicate(isDate, input, date), $.notNullish(input)), datePredicate),
+  guardAndPredicate: guarded($.Unknown, (input) => $.predicate(isDate, input, date).and($.notNullish), datePredicate),
   guardPredicateExpression: guarded(
     $.Unknown,
-    (input) => $.predicate($.prop($.hostValue<{ isDate: (value: unknown) => value is Date }>("checks"), "isDate"), input, date),
+    (input) => $.predicate($.external<{ isDate: (value: unknown) => value is Date }>("checks").isDate, input, date),
     "declare const checks: { isDate(value: unknown): value is Date };",
   ),
   instanceofPrecedence: {
@@ -355,14 +376,34 @@ export const cases = {
       return yield* $.fn("actual", {
         params: [$.param("input", $.Unknown)],
         body: function*({ input }) {
-          return $.not($.binary("instanceof", input, $.hostValue<typeof Date>("Date")))
+          return $.not(binary("instanceof", input, $.external<typeof Date>("Date")))
         },
       })
     }),
   },
+  constantTaggedTemplate: {
+    program: $.build(function*() {
+      return yield* $.const("actual", $.template`id-${1}`)
+    }),
+  },
+  undefinedExpression: {
+    program: $.build(function*() {
+      return yield* $.const("actual", $.undefined)
+    }),
+  },
+  negatedLiteral: {
+    program: $.build(function*() {
+      return yield* $.const("actual", $.neg(3))
+    }),
+  },
+  nullAndUndefinedFields: {
+    program: $.build(function*() {
+      return yield* $.const("actual", { nil: null, missing: $.undefined })
+    }),
+  },
   nullLiteral: {
     program: $.build(function*() {
-      return yield* $.const("actual", $.null())
+      return yield* $.const("actual", $.lift(null))
     }),
   },
   guardUnknownString: guarded($.Unknown, (input) => $.isTypeof(input, "string")),
@@ -395,39 +436,34 @@ export const cases = {
   guardBroadObject: guarded($.NonPrimitive, (input) => $.isTypeof(input, "object")),
   guardBroadObjectString: guarded($.NonPrimitive, (input) => $.isTypeof(input, "string")),
   guardVoidNotNullish: guarded($.Void, (input) => $.notNullish(input)),
-  guardAndUnknownObject: guarded($.Unknown, (input) => $.allOf($.isTypeof(input, "object"), $.notNullish(input))),
+  guardAndUnknownObject: guarded($.Unknown, (input) => $.isTypeof(input, "object").and($.notNullish)),
   guardAndReverseObject: guarded(
     $.Union($.NonPrimitive, $.Null, $.String),
-    (input) => $.allOf($.notNullish(input), $.isTypeof(input, "object")),
+    (input) => $.notNullish(input).and((value) => $.isTypeof(value, "object")),
   ),
   guardAndString: guarded(
     $.Union($.Literal("yes"), $.Number, $.Null),
-    (input) => $.allOf($.isTypeof(input, "string"), $.notNullish(input)),
+    (input) => $.isTypeof(input, "string").and($.notNullish),
   ),
-  guardAndArray: guarded($.Unknown, (input) => $.allOf($.isArray(input), $.notNullish(input))),
+  guardAndArray: guarded($.Unknown, (input) => $.isArray(input).and($.notNullish)),
   guardAndNested: guarded(
     $.Unknown,
-    (input) => $.allOf($.isTypeof(input, "object"), $.allOf($.notNullish(input), $.notNullish(input))),
+    (input) => $.isTypeof(input, "object").and((value) => $.notNullish(value).and($.notNullish)),
   ),
-  guardHasOwnObject: guarded($.NonPrimitive, (input) => $.hasOwn(input, "value")),
-  guardHasOwnKnown: guarded($.Object({ value: $.Optional($.Number) }), (input) => $.hasOwn(input, "value")),
-  guardHasOwnArray: guarded($.Array($.Number), (input) => $.hasOwn(input, "0")),
-  guardInObject: guarded($.NonPrimitive, (input) => $.in(input, "value")),
-  guardInUnlisted: guarded($.Object({ x: $.Number }), (input) => $.in(input, "value")),
-  guardInUnion: guarded($.Union($.Object({ a: $.Number }), $.Object({ b: $.String })), (input) => $.in(input, "a")),
+  guardInObject: guarded($.NonPrimitive, (input) => $.in("value", input)),
+  guardInUnlisted: guarded($.Object({ x: $.Number }), (input) => $.in("value", input)),
+  guardInUnion: guarded($.Union($.Object({ a: $.Number }), $.Object({ b: $.String })), (input) => $.in("a", input)),
   guardInOptional: guarded(
     $.Union($.Object({ a: $.Optional($.Number) }), $.Object({ b: $.String })),
-    (input) => $.in(input, "a"),
+    (input) => $.in("a", input),
   ),
-  guardInUnlistedUnion: guarded($.Union($.Object({ a: $.Number }), $.Object({ b: $.String })), (input) => $.in(input, "value")),
-  guardOwnAndIn: guarded($.NonPrimitive, (input) => $.allOf($.hasOwn(input, "value"), $.in(input, "value"))),
-  guardInAndOwn: guarded($.NonPrimitive, (input) => $.allOf($.in(input, "value"), $.hasOwn(input, "value"))),
-  guardInAndIn: guarded($.NonPrimitive, (input) => $.allOf($.in(input, "first"), $.in(input, "second"))),
+  guardInUnlistedUnion: guarded($.Union($.Object({ a: $.Number }), $.Object({ b: $.String })), (input) => $.in("value", input)),
+  guardInAndIn: guarded($.NonPrimitive, (input) => $.in("first", input).and((value) => $.in("second", value))),
   guardInAndKnownUnion: guarded(
     $.Union($.Object({ a: $.Number }), $.Object({ b: $.String })),
-    (input) => $.allOf($.in(input, "value"), $.in(input, "a")),
+    (input) => $.in("value", input).and((value) => $.in("a", value)),
   ),
-  guardInAndTypeof: guarded($.NonPrimitive, (input) => $.allOf($.in(input, "value"), $.isTypeof(input, "object"))),
+  guardInAndTypeof: guarded($.NonPrimitive, (input) => $.in("value", input).and((value) => $.isTypeof(value, "object"))),
   guardDiscriminant: guarded(
     $.Union(
       $.Object({ kind: $.Literal("text"), value: $.String }),
@@ -442,30 +478,30 @@ export const cases = {
   ),
   guardAndDiscriminant: guarded(
     $.Union($.Object({ kind: $.Literal("a") }), $.Object({ kind: $.Literal("b") })),
-    (input) => $.allOf($.isTypeof(input, "object"), $.isEq(input, "kind", "a")),
+    (input) => $.isTypeof(input, "object").and((value) => $.isEq(value, "kind", "a")),
   ),
   guardAndSameDiscriminant: guarded(
     $.Union($.Object({ kind: $.Literal("a") }), $.Object({ kind: $.Literal("b") })),
-    (input) => $.allOf($.isEq(input, "kind", "a"), $.isEq(input, "kind", "a")),
+    (input) => $.isEq(input, "kind", "a").and((value) => $.isEq(value, "kind", "a")),
   ),
   guardInAndDiscriminant: guarded(
     $.Union($.Object({ kind: $.Literal("a") }), $.Object({ kind: $.Literal("b") })),
-    (input) => $.allOf($.in(input, "value"), $.isEq(input, "kind", "a")),
+    (input) => $.in("value", input).and((value) => $.isEq(value, "kind", "a")),
   ),
   guardCheckedProperty: {
     program: $.build(function*() {
       const fn = yield* $.fn("guarded", {
         params: [$.param("input", $.NonPrimitive)],
         body: function*({ input }) {
-          const present = yield* $.guard($.in(input, "value"), function*() {
+          const present = yield* $.guard($.in("value", input), function*() {
             yield* $.throw("missing value")
           })
-          return yield* $.guard($.isTypeof($.prop(present, "value"), "string"), function*() {
+          return yield* $.guard($.isTypeof(present.value, "string"), function*() {
             yield* $.throw("not a string")
           })
         },
       })
-      return yield* $.const("actual", $.call(fn, $.object({ value: "yes" })))
+      return yield* $.const("actual", fn($.object({ value: "yes" })))
     }),
   },
   guardClauseAlias: {
@@ -473,13 +509,13 @@ export const cases = {
       const fn = yield* $.fn("guarded", {
         params: [$.param("input", $.Unknown)],
         body: function*({ input }) {
-          const value = yield* $.guard($.allOf($.isTypeof(input, "object"), $.notNullish(input)), function*() {
+          const value = yield* $.guard($.isTypeof(input, "object").and($.notNullish), function*() {
             yield* $.return(false)
           }, "value")
           return value
         },
       })
-      return yield* $.const("actual", $.call(fn, $.object({})))
+      return yield* $.const("actual", fn($.object({})))
     }),
   },
   guardClauseThrow: {
@@ -492,7 +528,7 @@ export const cases = {
           })
         },
       })
-      return yield* $.const("actual", $.call(fn, $.string("yes")))
+      return yield* $.const("actual", fn($.lift("yes")))
     }),
   },
   objectPrimitiveLogical: {
@@ -508,34 +544,34 @@ export const cases = {
   assignLiteralObject: {
     ambient: "declare const obj: { x: { ok: true } };",
     program: $.build(function*() {
-      yield* $.assign($.prop($.hostValue<{ x: { ok: true } }>("obj"), "x"), { ok: true })
+      yield* $.assign($.external<{ x: { ok: true } }>("obj").x, { ok: true })
       return yield* $.const("actual", 1)
     }),
   },
   callLiteralObject: {
     ambient: "declare function consume(v: { ok: true }): number;",
     program: $.build(function*() {
-      return yield* $.const("actual", $.call($.hostValue<(v: { ok: true }) => number>("consume"), $.object({ ok: true })))
+      return yield* $.const("actual", $.external<(v: { ok: true }) => number>("consume")($.object({ ok: true })))
     }),
   },
   callLiteralArray: {
     ambient: "declare function consume(v: { ok: true }[]): number;",
     program: $.build(function*() {
-      return yield* $.const("actual", $.call($.hostValue<(v: { ok: true }[]) => number>("consume"), $.array($.object({ ok: true }))))
+      return yield* $.const("actual", $.external<(v: { ok: true }[]) => number>("consume")($.array($.object({ ok: true }))))
     }),
   },
   callConditionalObject: {
     ambient: "declare const condition: boolean; declare function consume(v: { ok: true }): number;",
     program: $.build(function*() {
-      const choice = $.cond($.hostValue<boolean>("condition"), $.object({ ok: true }), $.object({ ok: true }))
-      return yield* $.const("actual", $.call($.hostValue<(v: { ok: true }) => number>("consume"), choice))
+      const choice = $.cond($.external<boolean>("condition"), $.object({ ok: true }), $.object({ ok: true }))
+      return yield* $.const("actual", $.external<(v: { ok: true }) => number>("consume")(choice))
     }),
   },
   mappedAliasCapture: {
     program: $.build(function*() {
       yield* $.const("A", 0)
       const a = yield* $.type("A", $.Number)
-      const m = yield* $.type("M", $.Mapped("A_2", $.Object({ a: $.String }), a))
+      const m = yield* $.type("M", $.Mapped("A_2", $.Object({ a: $.String }), () => a))
       return yield* $.const("actual", { a: 1 }, m)
     }),
   },
@@ -546,7 +582,7 @@ export const cases = {
         params: [$.TypeParam("T")],
         body: ({ T }) => $.Array(T),
       })
-      yield* $.type("M", $.Conditional($.String, $.Infer("A_2"), $.Apply(a, [$.Number]), $.Never))
+      yield* $.type("M", $.Conditional($.String, $.Infer("A_2"), () => a($.Number), $.Never))
       return yield* $.const("actual", 1)
     }),
   },
@@ -628,7 +664,7 @@ export const cases = {
       })
       const args = [bad, {}].filter((value) => value !== undefined)
       // @ts-expect-error array common-type inference cannot conceal an invalid arrow
-      const call = $.call($.hostValue<(...values: {}[]) => void>("consume"), ...args)
+      const call = $.external<(...values: {}[]) => void>("consume")(...args)
       return yield* $.const("actual", call)
     }),
   },
@@ -636,7 +672,7 @@ export const cases = {
     ambient: "declare const obj: { a: number; b: string } | { a: string; b: number };",
     program: $.build(function*() {
       const key: "a" | "b" = Math.random() < 2 ? "a" : "b"
-      yield* $.assign($.prop($.hostValue<{ a: number; b: string } | { a: string; b: number }>("obj"), key), 1)
+      yield* $.assign($.external<{ a: number; b: string } | { a: string; b: number }>("obj")[key], 1)
       return yield* $.const("actual", 1)
     }),
   },
@@ -644,7 +680,7 @@ export const cases = {
     ambient: "declare const obj: { a: number; b: string } | { a: string; b: number };",
     program: $.build(function*() {
       const key: "a" | "b" = Math.random() < 0 ? "a" : "b"
-      yield* $.assign($.prop($.hostValue<{ a: number; b: string } | { a: string; b: number }>("obj"), key), "x")
+      yield* $.assign($.external<{ a: number; b: string } | { a: string; b: number }>("obj")[key], "x")
       return yield* $.const("actual", 1)
     }),
   },
@@ -653,21 +689,21 @@ export const cases = {
     diagnostics: [2322],
     program: $.build(function*() {
       // @ts-expect-error implicit undefined is not writable under exactOptionalPropertyTypes
-      yield* $.assign($.index($.hostValue<[number?]>("tuple"), 0), $.hostValue<undefined>("undefined"))
+      yield* $.assign($.index($.external<[number?]>("tuple"), 0), $.undefined)
       return yield* $.const("actual", 1)
     }),
   },
   optionalTupleNumberWrite: {
     ambient: "declare const tuple: [number?];",
     program: $.build(function*() {
-      yield* $.assign($.index($.hostValue<[number?]>("tuple"), 0), 1)
+      yield* $.assign($.index($.external<[number?]>("tuple"), 0), 1)
       return yield* $.const("actual", 1)
     }),
   },
   optionalTupleExplicitUndefinedWrite: {
     ambient: "declare const tuple: [(number | undefined)?];",
     program: $.build(function*() {
-      yield* $.assign($.index($.hostValue<[(number | undefined)?]>("tuple"), 0), $.hostValue<undefined>("undefined"))
+      yield* $.assign($.index($.external<[(number | undefined)?]>("tuple"), 0), $.undefined)
       return yield* $.const("actual", 1)
     }),
   },
@@ -691,7 +727,7 @@ export const cases = {
           return { ok: true }
         },
       })
-      return yield* $.const("actual", $.call(fn), $.Object({ ok: $.Boolean }))
+      return yield* $.const("actual", fn(), $.Object({ ok: $.Boolean }))
     }),
   },
   optionalBroadReturnAnnotation: {
@@ -708,7 +744,7 @@ export const cases = {
   recursiveRecord: {
     ambient: "type Tree = { value: number; children: Tree[] }; declare function count(tree: Tree): number;",
     program: $.build(function*() {
-      return yield* $.const("actual", $.call($.hostValue<(tree: Tree) => number>("count"), tree))
+      return yield* $.const("actual", $.external<(tree: Tree) => number>("count")(tree))
     }),
   },
   optionalNormalizedWrite: {
@@ -719,7 +755,7 @@ export const cases = {
         body: function*({ b }) {
           const x = yield* $.const("x", $.cond(b, { a: 1 }, { b: 2 }))
           // @ts-expect-error optional reads include undefined, but writes do not
-          yield* $.assign($.prop(x, "a"), $.hostValue<undefined>("undefined"))
+          yield* $.assign(x.a, $.undefined)
           return x
         },
       })
@@ -823,13 +859,13 @@ export const cases = {
   objectConditionalLet: {
     ambient: "declare const condition: boolean;",
     program: $.build(function*() {
-      return yield* $.let("actual", $.cond($.hostValue<boolean>("condition"), { a: 1 }, { b: 2 }))
+      return yield* $.let("actual", $.cond($.external<boolean>("condition"), { a: 1 }, { b: 2 }))
     }),
   },
   objectConditionalField: {
     ambient: "declare const condition: boolean;",
     program: $.build(function*() {
-      return yield* $.const("actual", { choice: $.cond($.hostValue<boolean>("condition"), { a: 1 }, { b: 2 }) })
+      return yield* $.const("actual", { choice: $.cond($.external<boolean>("condition"), { a: 1 }, { b: 2 }) })
     }),
   },
   objectArrayUnion: {
@@ -917,7 +953,7 @@ export const cases = {
       return yield* $.fn("actual", {
         returns: $.Undefined,
         body: function*() {
-          return $.hostValue<undefined>("undefined")
+          return $.undefined
         },
       })
     }),
@@ -963,7 +999,7 @@ export const cases = {
         },
       })
       // @ts-expect-error failed arrow diagnostics cannot be used as call arguments
-      return yield* $.const("actual", $.call($.hostValue<(x: (string | number)[]) => void>("consume"), bad))
+      return yield* $.const("actual", $.external<(x: (string | number)[]) => void>("consume")(bad))
     }),
   },
   rawObject: {
@@ -1006,13 +1042,13 @@ export const cases = {
   },
   nestedRawObject: {
     program: $.build(function*() {
-      return yield* $.const("actual", $.prop($.prop({ inner: { a: 1 } }, "inner"), "a"))
+      return yield* $.const("actual", $.lift({ inner: { a: 1 } }).inner.a)
     }),
   },
   stableObjectField: {
     program: $.build(function*() {
       const field = yield* $.const("field", "a", $.Literal("a"))
-      return yield* $.const("actual", $.prop({ field }, "field"))
+      return yield* $.const("actual", $.lift({ field }).field)
     }),
   },
   contextualObjectReturn: {
@@ -1032,7 +1068,7 @@ export const cases = {
   },
   rawProperty: {
     program: $.build(function*() {
-      return yield* $.const("actual", $.prop(rawObject, "a"))
+      return yield* $.const("actual", rawObject.a)
     }),
   },
   loneReturn: {
@@ -1052,7 +1088,7 @@ export const cases = {
           yield* $.if(b, function*() {
             yield* $.return("A")
           })
-          return $.string("B")
+          return $.lift("B")
         },
       })
     }),
@@ -1208,7 +1244,7 @@ export const cases = {
   bigintArithmetic: {
     ambient: "declare const a: bigint; declare const b: bigint;",
     program: $.build(function*() {
-      return yield* $.const("actual", $.add($.hostValue<bigint>("a"), $.hostValue<bigint>("b")))
+      return yield* $.const("actual", $.add($.external<bigint>("a"), $.external<bigint>("b")))
     }),
   },
   symbolAddition: {
@@ -1216,7 +1252,7 @@ export const cases = {
     diagnostics: [2469],
     program: $.build(function*() {
       // @ts-expect-error stage 1 now rejects this, and the native diagnostic remains a control
-      return yield* $.const("actual", $.add("x", $.hostValue<symbol>("symbolValue")))
+      return yield* $.const("actual", $.add("x", $.external<symbol>("symbolValue")))
     }),
   },
   incomparableEquality: {
@@ -1270,13 +1306,13 @@ export const cases = {
   tupleIndex: {
     ambient: "declare const tuple: [number, string];",
     program: $.build(function*() {
-      return yield* $.const("actual", $.index($.hostValue<[number, string]>("tuple"), 0))
+      return yield* $.const("actual", $.index($.external<[number, string]>("tuple"), 0))
     }),
   },
   dynamicTupleIndex: {
     ambient: "declare const tuple: [number, string]; declare const i: number;",
     program: $.build(function*() {
-      return yield* $.const("actual", $.index($.hostValue<[number, string]>("tuple"), $.hostValue<number>("i")))
+      return yield* $.const("actual", $.index($.external<[number, string]>("tuple"), $.external<number>("i")))
     }),
   },
 } satisfies Readonly<Record<string, ExactCase>>

@@ -3,13 +3,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import type * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
+import { type Handle, nodeOf, type Ref } from "ts-macros/ir"
 import { type Block, block } from "../src/block.ts"
-import type * as $ from "../src/index.ts"
 import { makeStatement } from "../src/node.ts"
 import type { Program } from "../src/program.ts"
 import { bindingNames } from "../src/scope.ts"
 import type { Statement } from "../src/statement.ts"
-import { emitProgram } from "../targets/ts.ts"
 
 export type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
 
@@ -21,8 +22,8 @@ type Mismatch<Expected, Actual> = ["expected", Expected, "but the reference deno
 
 export interface TypeChecks<E extends $.Expr<any>> {
   is<A>(..._check: Equivalent<$.Denotes<E>, A> extends true ? [] : [Mismatch<A, $.Denotes<E>>]): TypeChecks<E>
-  isMutable(..._check: E extends $.Ref<any, true, any> ? [] : ["expected an assignable binding"]): TypeChecks<E>
-  isReadonly(..._check: E extends $.Ref<any, false, any> ? [] : ["expected a binding that rejects assignment"]): TypeChecks<E>
+  isMutable(..._check: E extends Handle<Ref<any, true, any>> ? [] : ["expected an assignable binding"]): TypeChecks<E>
+  isReadonly(..._check: E extends Handle<Ref<any, false, any>> ? [] : ["expected a binding that rejects assignment"]): TypeChecks<E>
 }
 
 export const typeOf = <E extends $.Expr<any>>(_expr: E): TypeChecks<E> => {
@@ -63,12 +64,12 @@ const annotated = (statements: ReadonlyArray<Statement<"built">>): Statement<"bu
   return statements.map(annotate)
 }
 
-export const emittedSource = (program: Program<unknown>): string => emitProgram({ ...program, statements: annotated(program.statements) })
+export const emittedSource = (program: Program<unknown>): string => emitTs({ ...program, statements: annotated(program.statements) })
 
 const TSC = join(process.cwd(), "node_modules", ".bin", "tsc")
 
 export interface ExactCase {
-  readonly program: Program<$.Ref<any, any, any>>
+  readonly program: Program<Handle<Ref<any, any, any, any>>>
   readonly expression?: $.Expr<any>
   readonly ambient?: string
   readonly diagnostics?: readonly [number, ...number[]]
@@ -97,9 +98,9 @@ export const emittedTypecheck = (fixture: URL, cases: Readonly<Record<string, Ex
     ]
     const files = Object.entries(cases).map(([name, row]) => {
       const { program } = row
-      const binding = bindingNames(program.statements).get(program.result.id)
+      const binding = bindingNames(program.statements).get(nodeOf(program.result).id)
       if (binding === undefined) throw new Error(`case "${name}" must return a declared binding`)
-      const source = `${row.ambient ?? ""}\n${emitProgram(program)}\nexport { ${binding} };`
+      const source = `${row.ambient ?? ""}\n${emitTs(program)}\nexport { ${binding} };`
       const file = join(dir, `${name}.ts`)
       writeFileSync(file, source)
       if (row.diagnostics === undefined) {

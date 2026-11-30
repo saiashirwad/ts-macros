@@ -1,8 +1,8 @@
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
 function power(x: $.In<number>, n: number): $.Expr<number> {
-  let result: $.Expr<number> = $.number(1)
+  let result: $.Expr<number> = $.lift(1)
   for (let i = 0; i < n; i++) result = $.mul(result, x)
   return result
 }
@@ -22,4 +22,4 @@ export const program = $.build(function*() {
   })
 })
 
-console.log(emitProgram(program))
+console.log(emitTs(program))

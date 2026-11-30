@@ -52,7 +52,7 @@ const propertyName = (name: string, context: string): string => {
   return name
 }
 
-const templateRaw = (part: string): string => part.replace(/\\|`|\$\{/g, (match) => `\\${match}`)
+const templateRaw = (part: string): string => part.replace(/\\|`|\$\{/g, (match) => `\\${match}`).replaceAll("\r", "\\r").replaceAll("\n", "\\n")
 
 const frag = (prec: number, text: string): Fragment => ({ prec, text })
 
@@ -103,8 +103,7 @@ const T_PRIMARY = 6
 const templateText = (parts: readonly string[], exprs: readonly string[]): string =>
   `\`${parts.map((part, index) => (index === 0 ? templateRaw(part) : `\${${exprs[index - 1]!}}${templateRaw(part)}`)).join("")}\``
 
-const param = (node: Expr.AnyParam, emit: Emit, emitTypes: boolean): string => {
-  const name = identifier(emit.bindingName(node.id, node.nameHint), `param "${node.nameHint}"`)
+const param = (node: Pick<Expr.AnyParam, "form" | "type">, name: string, emit: Emit, emitTypes: boolean): string => {
   if (!emitTypes) return `${node.form === "rest" ? "..." : ""}${name}`
   switch (node.form) {
     case "required":
@@ -112,7 +111,7 @@ const param = (node: Expr.AnyParam, emit: Emit, emitTypes: boolean): string => {
     case "optional":
       return `${name}?: ${emit.type(node.type).text}`
     case "rest":
-      return `...${name}: ${emit.type(Type.Array(node.type)).text}`
+      return `...${name}: ${emit.type(node.type).text}`
   }
 }
 
@@ -151,6 +150,7 @@ export const createTarget = (emitTypes: boolean): Target => ({
   expr: {
     // a number is not PRIMARY: `1.toFixed()` does not parse and `-1` is a unary expression
     literal: (node) => (typeof node.value === "number" ? numberExpression(node.value) : frag(PRIMARY, JSON.stringify(node.value))),
+    undefined: () => frag(UNARY, "void 0"),
     ref: (node, emit) => frag(PRIMARY, identifier(emit.bindingName(node.id, node.nameHint), node.kind)),
     external: (node) => frag(PRIMARY, identifier(node.name, node.kind)),
     prop: (node, emit) => frag(POSTFIX, `${at(emit.expr(node.object), POSTFIX)}.${propertyName(node.key, "prop key")}`),
@@ -172,17 +172,26 @@ export const createTarget = (emitTypes: boolean): Target => ({
       const returns = !emitTypes || node.returnType === undefined ? "" : `: ${emit.type(node.returnType).text}`
       return frag(
         ARROW,
-        `${typeParams(node.typeParams, emit, emitTypes)}(${node.params.map((p) => param(p, emit, emitTypes)).join(", ")})${returns} => ${
-          blockText(node.body, emit)
-        }`,
+        `${typeParams(node.typeParams, emit, emitTypes)}(${
+          node.params.map((p) => param(p, identifier(emit.bindingName(p.id, p.nameHint), "param"), emit, emitTypes)).join(", ")
+        })${returns} => ${blockText(node.body, emit)}`,
       )
     },
     binary: (node, emit) => {
       const prec = BINARY[node.op]
       return frag(prec, `${at(emit.expr(node.left), prec)} ${node.op} ${at(emit.expr(node.right), prec + 1)}`)
     },
-    unary: (node, emit) => frag(UNARY, `${node.op === "typeof" ? "typeof " : node.op}${at(emit.expr(node.operand), UNARY)}`),
-    template: (node, emit) => frag(PRIMARY, templateText(node.parts, node.exprs.map((e) => emit.expr(e).text))),
+    unary: (node, emit) => {
+      const operand = emit.expr(node.operand)
+      // -(1) denotes number, like neg(x). The unparenthesized -1 is a literal type.
+      if (node.op === "-" && (node.operand.kind === "literal" || operand.text.startsWith("-"))) return frag(UNARY, `-(${operand.text})`)
+      return frag(UNARY, `${node.op === "typeof" ? "typeof " : node.op}${at(operand, UNARY)}`)
+    },
+    template: (node, emit) => {
+      const text = templateText(node.parts, node.exprs.map((e) => emit.expr(e).text))
+      // Tagged template parts arrive at stage 1 as strings, even when tsc can infer a literal at stage 2.
+      return emitTypes ? frag(BINARY["in"], `${text} as string`) : frag(PRIMARY, text)
+    },
     cond: (node, emit) =>
       frag(COND, `${at(emit.expr(node.condition), COND + 1)} ? ${at(emit.expr(node.then), COND)} : ${at(emit.expr(node.else), COND)}`),
   },
@@ -191,7 +200,9 @@ export const createTarget = (emitTypes: boolean): Target => ({
     "const-declaration": (node, emit) => bindingDeclaration(node, emit, emitTypes),
     "function-declaration": (node, emit) => {
       const name = identifier(emit.bindingName(node.id, node.nameHint), node.kind)
-      const params = node.params.map((p: Expr.AnyParam) => param(p, emit, emitTypes)).join(", ")
+      const params = node.params.map((p: Expr.AnyParam) => param(p, identifier(emit.bindingName(p.id, p.nameHint), "param"), emit, emitTypes)).join(
+        ", ",
+      )
       const returns = !emitTypes || node.returnType === undefined ? "" : `: ${emit.type(node.returnType).text}`
       return `function ${name}${typeParams(node.typeParams, emit, emitTypes)}(${params})${returns} ${blockText(node.body, emit)}`
     },
@@ -238,13 +249,14 @@ export const createTarget = (emitTypes: boolean): Target => ({
       frag(node.readonly ? T_OPERATOR : T_POSTFIX, `${node.readonly ? "readonly " : ""}${at(emit.type(node.element), T_PRIMARY)}[]`),
     tuple: (node, emit) => frag(T_PRIMARY, `[${node.items.map((item) => emit.type(item).text).join(", ")}]`),
     function: (node, emit) => {
-      const params = node.params.map((p, index) => `arg${index}: ${emit.type(p).text}`)
-      if (node.rest !== undefined) params.push(`...arg${node.params.length}: ${emit.type(node.rest).text}`)
+      const params = node.params.map(Type.functionParam).map((p) => param(p, identifier(p.nameHint, "param"), emit, true))
       return frag(T_LOW, `(${params.join(", ")}) => ${emit.type(node.return).text}`)
     },
     "indexed-access": (node, emit) => frag(T_POSTFIX, `${at(emit.type(node.object), T_POSTFIX)}[${emit.type(node.key).text}]`),
     keyof: (node, emit) => frag(T_OPERATOR, `keyof ${at(emit.type(node.operand), T_OPERATOR)}`),
-    logical: (node, emit) => frag(T_LOW, `(${emit.type(node.left).text}) ${node.op === "and" ? "&" : "|"} (${emit.type(node.right).text})`),
+    logical: () => {
+      throw new Error("a deferred logical type must be instantiated before it can be emitted")
+    },
     conditional: (node, emit) =>
       frag(
         T_LOW,

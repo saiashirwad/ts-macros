@@ -1,28 +1,28 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
-import { walk } from "../src/walk.ts"
+import * as $ from "ts-macros"
+import { nodeOf, walk } from "ts-macros/ir"
 
 const fn = $.fn
 
 test("walk: visits all real IR nodes in a nested AST", () => {
   const program = $.build(function*() {
-    const x = yield* $.const("x", $.number(42))
+    const x = yield* $.const("x", $.lift(42))
     const f = yield* fn("calc", {
       params: [$.param("n", $.Number)],
       body: function*({ n }) {
-        yield* $.if($.binary("<", n, $.number(0)), function*() {
-          yield* $.return($.number(0))
+        yield* $.if($.lt(n, $.lift(0)), function*() {
+          yield* $.return($.lift(0))
         })
-        return $.binary("+", n, x)
+        return $.add(n, x)
       },
     })
-    return $.call(f, $.number(10))
+    return f($.lift(10))
   })
 
   const visitedKinds: string[] = []
-  walk([...program.statements, program.result], (node) => {
+  walk([...program.statements, nodeOf(program.result)], (node) => {
     visitedKinds.push(node.kind)
   })
 
@@ -39,12 +39,12 @@ test("walk: visits children in source order and does not enter type annotations"
   const node = $.arrow({
     params: [$.param("n", $.Number)],
     body: function*() {
-      return $.binary("-", $.binary("*", 3, 2), 1)
+      return $.sub($.mul(3, 2), 1)
     },
   })
 
   const visited: string[] = []
-  walk(node, (child) => {
+  walk(nodeOf(node), (child) => {
     visited.push(child.kind === "literal" ? `literal ${child.value}` : child.kind)
   })
 
@@ -52,13 +52,13 @@ test("walk: visits children in source order and does not enter type annotations"
 })
 
 test("walk: enables clean import collection across AST depths", () => {
-  const lodash = $.hostImport<{ chunk: (...args: any[]) => any }>("lodash", "_")
-  const path = $.hostImport<any>("node:path", "path")
+  const lodash = $.external<{ chunk: (...args: any[]) => any }>("_", { from: "lodash" })
+  const path = $.external<typeof import("node:path")>("path", { from: "node:path" })
   const program = $.build(function*() {
-    const arr = yield* $.const("arr", $.array($.number(1), $.number(2)))
-    yield* $.do($.call($.prop(lodash, "chunk"), arr, $.number(1)))
-    yield* $.do($.call($.prop(path, "join"), $.string("a"), $.string("b")))
-    return $.number(0)
+    const arr = yield* $.const("arr", $.array($.lift(1), $.lift(2)))
+    yield* $.do(lodash.chunk(arr, $.lift(1)))
+    yield* $.do(path.join($.lift("a"), $.lift("b")))
+    return $.lift(0)
   })
 
   const imports: Array<{ name: string; source: string }> = []

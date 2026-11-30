@@ -1,5 +1,5 @@
-import * as $ from "../src/index.ts"
-import { emitProgram } from "../targets/ts.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 
 export const program = $.build(function*() {
   const Result = yield* $.type("Result", {
@@ -11,7 +11,7 @@ export const program = $.build(function*() {
       ),
   })
 
-  const StringOrNumber = $.Apply(Result, [$.String, $.Number])
+  const StringOrNumber = Result($.String, $.Number)
 
   const Parse = yield* $.fn("parse", {
     params: [$.param("raw", $.String)],
@@ -24,9 +24,9 @@ export const program = $.build(function*() {
     },
   })
 
-  const outcome = yield* $.const("outcome", $.call(Parse, "hello"))
+  const outcome = yield* $.const("outcome", Parse("hello"))
 
   return outcome
 })
 
-console.log(emitProgram(program))
+console.log(emitTs(program))

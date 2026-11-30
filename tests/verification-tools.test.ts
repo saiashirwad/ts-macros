@@ -105,7 +105,7 @@ test("type degradation controls reject extra diagnostics with an otherwise accep
     mkdirSync(join(dir, "tests"))
     for (const name of ["src", "targets", "node_modules"]) symlinkSync(join(root, name), join(dir, name), "dir")
     for (const name of ["typing.ts", "consumer-emission.ts"]) symlinkSync(join(root, "tests", name), join(dir, "tests", name))
-    writeFileSync(join(dir, "tsconfig.json"), readFileSync(join(root, "tsconfig.json")))
+    for (const name of ["package.json", "tsconfig.json"]) writeFileSync(join(dir, name), readFileSync(join(root, name)))
     const source = readFileSync(join(root, "tests", "consumer-contract.test.ts"), "utf8")
     const anchor = "    assertType<Equal<$.Denotes<typeof savedId>, Id>>()"
     assert.equal(source.split(anchor).length, 2)

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
+import type * as $ from "ts-macros"
 import { lower } from "../examples/memq/lower.ts"
 import type { Scalar } from "../examples/memq/schema.ts"
-import type * as $ from "../src/index.ts"
 import { assertType } from "./typing.ts"
 import type { Equal } from "./typing.ts"
 

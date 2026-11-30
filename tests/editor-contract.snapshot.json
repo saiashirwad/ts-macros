@@ -3,31 +3,116 @@
   "observations": {
     "saved-id": {
       "kind": "markdown",
-      "text": "```typescript\nconst savedId: $.Ref<Id, false, false, []>\n```"
+      "text": "```typescript\nconst savedId: $.Ref<Id, \"const\">\n```"
     },
     "saved-tree": {
       "kind": "markdown",
-      "text": "```typescript\nconst savedTree: $.Ref<Tree, false, false, []>\n```"
+      "text": "```typescript\nconst savedTree: $.Ref<Tree, \"const\">\n```"
     },
     "fresh-literal": {
       "kind": "markdown",
-      "text": "```typescript\nconst fresh: $.Ref<\"draft\", false, true, []>\n```"
+      "text": "```typescript\nconst fresh: $.Ref<\"draft\", \"fresh\">\n```"
     },
     "union-state": {
       "kind": "markdown",
-      "text": "```typescript\nconst status: $.Ref<\"done\" | \"draft\", true, false, []>\n```"
+      "text": "```typescript\nconst status: $.Ref<\"done\" | \"draft\", \"let\" | \"typed\">\n```"
     },
     "object-binding": {
       "kind": "markdown",
-      "text": "```typescript\nconst row: $.Ref<$.ObjectExprFields<{\n    readonly label: $.LiteralExpr<\"draft\">;\n    readonly count: $.LiteralExpr<1>;\n}>, false, false, []>\n```"
+      "text": "```typescript\nconst row: $.Ref<{\n    label: string;\n    count: number;\n}, \"object\">\n```"
+    },
+    "tree-children": {
+      "kind": "markdown",
+      "text": "```typescript\nconst children: $.Expr<Tree[], \"writable\">\n```"
+    },
+    "primitive-call": {
+      "kind": "markdown",
+      "text": "```typescript\nconst uppercase: $.Expr<string, \"call\">\n```"
+    },
+    "tree-members": {
+      "labels": [
+        "children",
+        "constructor",
+        "hasOwnProperty",
+        "isPrototypeOf",
+        "propertyIsEnumerable",
+        "toLocaleString",
+        "toString",
+        "value",
+        "valueOf"
+      ]
+    },
+    "string-members": {
+      "labels": [
+        "anchor",
+        "at",
+        "big",
+        "blink",
+        "bold",
+        "charAt",
+        "charCodeAt",
+        "codePointAt",
+        "concat",
+        "constructor",
+        "endsWith",
+        "fixed",
+        "fontcolor",
+        "fontsize",
+        "hasOwnProperty",
+        "includes",
+        "indexOf",
+        "isPrototypeOf",
+        "isWellFormed",
+        "italics",
+        "lastIndexOf",
+        "length",
+        "link",
+        "localeCompare",
+        "match",
+        "matchAll",
+        "normalize",
+        "padEnd",
+        "padStart",
+        "propertyIsEnumerable",
+        "repeat",
+        "replace",
+        "replaceAll",
+        "search",
+        "slice",
+        "small",
+        "split",
+        "startsWith",
+        "strike",
+        "sub",
+        "substr",
+        "substring",
+        "sup",
+        "toLocaleLowerCase",
+        "toLocaleString",
+        "toLocaleUpperCase",
+        "toLowerCase",
+        "toString",
+        "toUpperCase",
+        "toWellFormed",
+        "trim",
+        "trimEnd",
+        "trimLeft",
+        "trimRight",
+        "trimStart",
+        "valueOf"
+      ]
     },
     "call-result": {
       "kind": "markdown",
-      "text": "```typescript\nconst result: $.Ref<number, false, false, []>\n```"
+      "text": "```typescript\nconst result: $.Ref<number, \"const\">\n```"
     },
     "generic-call": {
       "kind": "markdown",
-      "text": "```typescript\nconst same: $.Ref<number, false, false, []>\n```"
+      "text": "```typescript\nconst same: $.Ref<number, \"described\">\n```"
+    },
+    "named-result": {
+      "kind": "markdown",
+      "text": "```typescript\nconst outcome: $.Ref<{\n    ok: true;\n    value: string;\n} | {\n    ok: false;\n    error: number;\n}, \"named\">\n```"
     },
     "object-denotation": {
       "kind": "markdown",
@@ -40,38 +125,29 @@
     "tree-call-signature": {
       "signatures": [
         {
-          "label": "call(callee: $.Expr<(value: Tree) => number>, ...args: readonly [$.Ref<Tree, false, false, []>] & [value: $.Expr<any> | $.In<Tree>]): $.CallExpr<$.Expr<any>[], number>",
+          "label": "takeTree(...args: CallArguments<[value: Tree], [$.Ref<Tree, \"const\">]>): $.Expr<number, \"call\">",
           "parameters": [
-            "callee: $.Expr<(value: Tree) => number>",
-            "...args: readonly [$.Ref<Tree, false, false, []>] & [value: $.Expr<any> | $.In<Tree>]"
+            "...args: CallArguments<[value: Tree], [$.Ref<Tree, \"const\">]>"
           ]
         }
       ],
       "activeSignature": 0,
-      "activeParameter": 1
+      "activeParameter": 0
     },
     "expression-members": {
       "labels": [
         "Any",
-        "Apply",
         "Array",
         "BigInt",
-        "BindingBuilder",
         "Boolean",
         "Conditional",
         "External",
-        "ForOfBuilder",
         "Function",
-        "FunctionBuilder",
-        "GuardBuilder",
-        "GuardedIfBuilder",
-        "IfBuilder",
         "IndexedAccess",
         "Infer",
         "Intersection",
         "KeyOf",
         "Literal",
-        "Logical",
         "Mapped",
         "Never",
         "NonPrimitive",
@@ -86,54 +162,39 @@
         "Symbol",
         "Template",
         "Tuple",
-        "TypeBuilder",
         "TypeParam",
         "Undefined",
         "Union",
         "Unknown",
         "Void",
-        "WhileBuilder",
         "add",
-        "allOf",
         "and",
         "array",
         "arrow",
         "assign",
-        "binary",
-        "boolean",
         "break",
         "build",
-        "call",
         "checkedProp",
         "cond",
         "const",
         "continue",
         "div",
         "do",
-        "else",
-        "elseIf",
         "eq",
         "external",
-        "fieldOf",
         "fn",
         "forOf",
         "gt",
         "gte",
         "guard",
         "hasOwn",
-        "hostImport",
-        "hostType",
-        "hostValue",
         "if",
-        "ifGuard",
         "in",
         "index",
-        "initializeAlias",
         "instanceOf",
         "instantiate",
         "isArray",
         "isEq",
-        "isField",
         "isTypeof",
         "let",
         "lift",
@@ -141,28 +202,24 @@
         "lte",
         "mod",
         "mul",
+        "neg",
         "neq",
         "not",
         "notNullish",
-        "null",
-        "number",
         "object",
         "optional",
         "or",
         "param",
-        "paramBindings",
         "predicate",
         "prop",
-        "ref",
         "rest",
         "return",
-        "string",
         "sub",
         "template",
         "throw",
         "type",
         "typeof",
-        "unary",
+        "undefined",
         "while"
       ]
     },

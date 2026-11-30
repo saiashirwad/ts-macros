@@ -1,4 +1,4 @@
-import { makeType } from "../node.ts"
+import { makeNode, makeType } from "../node.ts"
 import type { Generic, Variable } from "./core.ts"
 import * as Type from "./index.ts"
 
@@ -64,10 +64,15 @@ export const sameType = (a: Ty, b: Ty): boolean => {
         && sameType(left.element, (other as Type.Array).element)
     case "tuple":
       return sameTypes(left.items, (other as Type.Tuple).items)
-    case "function":
-      return sameTypes(left.params, (other as Type.Function).params)
-        && sameType(left.return, (other as Type.Function).return)
-        && sameOptional(left.rest, (other as Type.Function).rest)
+    case "function": {
+      const right = other as Type.Function
+      return left.params.length === right.params.length && sameType(left.return, right.return)
+        && left.params.every((item, index) => {
+          const a = Type.functionParam(item, index)
+          const b = Type.functionParam(right.params[index]!, index)
+          return a.form === b.form && sameType(a.type, b.type)
+        })
+    }
     case "indexed-access":
       return sameType(left.object, (other as Type.IndexedAccess).object) && sameType(left.key, (other as Type.IndexedAccess).key)
     case "keyof":
@@ -163,7 +168,11 @@ const substituteWith = (type: Ty, bindings: readonly TypeBinding[]): Ty => {
     case "tuple":
       return Type.Tuple(...node.items.map(sub))
     case "function":
-      return Type.Function(node.params.map(sub), sub(node.return), node.rest === undefined ? undefined : sub(node.rest))
+      return makeType({
+        ...node,
+        params: node.params.map((p) => "form" in p ? makeNode({ ...p, type: sub(p.type) }) : sub(p)),
+        return: sub(node.return),
+      })
     case "indexed-access":
       return Type.IndexedAccess(sub(node.object), sub(node.key))
     case "keyof":
@@ -173,12 +182,20 @@ const substituteWith = (type: Ty, bindings: readonly TypeBinding[]): Ty => {
       const right = sub(node.right)
       return isSymbolic(left) || isSymbolic(right) ? Type.Logical(node.op, left, right) : logicalType(node.op === "and" ? "&&" : "||", left, right)
     }
-    case "conditional":
-      return Type.Conditional(sub(node.check), sub(node.extends), sub(node.then), sub(node.else))
+    case "conditional": {
+      const names = new Set(Type.inferredParams(node.extends).map((param) => param.name))
+      return makeType({
+        ...node,
+        check: sub(node.check),
+        extends: sub(node.extends),
+        then: substituteWith(node.then, bindings.filter((binding) => !names.has(binding.name))),
+        else: sub(node.else),
+      })
+    }
     case "mapped": {
       const shadowed = bindings.findIndex((binding) => binding.name === node.key)
       const bodyBindings = shadowed === -1 ? bindings : bindings.filter((_, index) => index !== shadowed)
-      return Type.Mapped(node.key, sub(node.source), substituteWith(node.body, bodyBindings))
+      return makeType({ ...node, source: sub(node.source), body: substituteWith(node.body, bodyBindings) })
     }
     case "type-ref":
     case "external":

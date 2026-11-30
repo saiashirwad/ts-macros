@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
+import { emitTs } from "ts-macros/emit"
 import type { FailedCheck } from "../src/node.ts"
-import { emitProgram } from "../targets/ts.ts"
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false
 type Check<T extends true> = T
@@ -37,7 +37,7 @@ test("plain final returns preserve unions but widen a lone literal", () => {
     void checks
     return { grade, single, declared }
   })
-  assert.match(emitProgram(program), /return "A";\n  }\n  return "B";/)
+  assert.match(emitTs(program), /return "A";\n  }\n  return "B";/)
 })
 
 const invalidReturns = () => {

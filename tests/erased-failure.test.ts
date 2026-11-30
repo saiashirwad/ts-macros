@@ -1,4 +1,4 @@
-import * as $ from "../src/index.ts"
+import * as $ from "ts-macros"
 
 const repro = () => {
   const bad = $.arrow({
@@ -13,10 +13,10 @@ const repro = () => {
     return yield* $.const("actual", candidate)
   })
   // @ts-expect-error erased failure is also forbidden in call arguments
-  $.call($.hostValue<(x: {}) => void>("consume"), candidate)
+  $.external<(x: {}) => void>("consume")(candidate)
   const args = [bad, {}]
   // @ts-expect-error array best-common-type inference cannot hide failures
-  $.call($.hostValue<(...x: {}[]) => void>("consume"), ...args)
+  $.external<(...x: {}[]) => void>("consume")(...args)
 
   const nullish = bad ?? {}
   $.build(function*() {
@@ -24,7 +24,7 @@ const repro = () => {
     return yield* $.const("actual", nullish)
   })
   // @ts-expect-error nullish fallback cannot repair a failed arrow argument
-  $.call($.hostValue<(x: {}) => void>("consume"), nullish)
+  $.external<(x: {}) => void>("consume")(nullish)
   // @ts-expect-error conditional best-common-type inference cannot erase the failure
   $.const("conditional", (Math.random() < 2 ? bad : {}) ?? {})
   // @ts-expect-error a stage-2 conditional must check the erased branch
@@ -33,7 +33,7 @@ const repro = () => {
   $.cond(true, bad, {})
   const filtered = [bad, {}].filter((x) => x !== undefined)
   // @ts-expect-error filtering undefined still leaves erased object elements
-  $.call($.hostValue<(...x: {}[]) => void>("consume"), ...filtered)
+  $.external<(...x: {}[]) => void>("consume")(...filtered)
   // @ts-expect-error array spread cannot repair best-common-type erasure
   $.const("spread", [...filtered])
   // @ts-expect-error nested object fields must reject the erased type too
