@@ -129,7 +129,9 @@ export const emittedTypecheck = (fixture: URL, cases: Readonly<Record<string, Ex
     const diagnostics = `${tsc.stdout}${tsc.stderr}`
     const expected = Object.entries(cases).flatMap(([name, row]) => (row.diagnostics ?? []).map((code) => `${name}.ts:${code}`)).sort()
     const actual = [...diagnostics.matchAll(/([^\s/]+\.ts)\(\d+,\d+\): error TS(\d+):/g)].map((match) => `${match[1]}:${match[2]}`).sort()
-    if (JSON.stringify(actual) === JSON.stringify(expected) && tsc.status === (expected.length === 0 ? 0 : 1)) return ""
+    if (JSON.stringify(actual) === JSON.stringify(expected) && (expected.length === 0 ? tsc.status === 0 : tsc.status === 1 || tsc.status === 2)) {
+      return ""
+    }
     const sources = files.map((f) => `--- ${f.file}\n${f.source}`).join("\n")
     return `${diagnostics}\nexpected diagnostics: ${expected.join(", ")}\n${checks.join("\n")}\n${sources}`
   } finally {

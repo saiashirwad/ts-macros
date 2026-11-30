@@ -24,7 +24,7 @@
     "@types/node": "latest",
     "dprint": "^0.55.2",
     "oxlint": "1.78.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.0-dev.20261129.1"
   },
   "packageManager": "pnpm@11.13.0"
 }

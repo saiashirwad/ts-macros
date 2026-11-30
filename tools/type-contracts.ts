@@ -61,7 +61,7 @@ try {
         const line = source.slice(0, source.indexOf(location)).split("\n").length
         return `${join(dir, "contract.ts")}:${line}:TS${code}`
       }).sort()
-      assert.equal(result.status, 1, `${seed.id} must fail compilation\n${output}`)
+      assert.ok(result.status === 1 || result.status === 2, `${seed.id} must fail compilation (status ${result.status})\n${output}`)
       const diagnostics = [...output.matchAll(/^(?:(.+)\((\d+),\d+\): )?error TS(\d+):/gm)]
         .map((match): CompilerDiagnostic => {
           const code = match[3]
