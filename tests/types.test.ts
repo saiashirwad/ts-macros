@@ -154,7 +154,7 @@ test("function type parameters preserve optional and tuple rest positions throug
       params: [$.TypeParam("T")],
       body: ({ T }) => $.Function([$.optional("first", T), $.rest("parts", $.Array(T))], T),
     })
-    const concrete = $.Apply(Handler, [$.String])
+    const concrete = Handler($.String)
     expectTypeOf<$.TypeDenotes<typeof concrete>>().toEqualTypeOf<(first?: string, ...parts: string[]) => string>()
   })
 
@@ -168,15 +168,15 @@ test("mapped keys and inferred names shadow outer parameters during substitution
       params: [$.TypeParam("K"), $.TypeParam("T")],
       body: ({ T }) => $.Mapped("K", T, (K) => K),
     })
-    const keys = $.Apply(Keys, [$.Number, $.Object({ label: $.Number })])
+    const keys = Keys($.Number, $.Object({ label: $.Number }))
     expectTypeOf<$.TypeDenotes<typeof keys>>().toEqualTypeOf<{ label: "label" }>()
 
     const Unwrap = yield* $.type("Unwrap", {
       params: [$.TypeParam("U"), $.TypeParam("T")],
       body: ({ T, U }) => $.Conditional(T, $.Promise($.Infer("U")), ({ U }) => U, U),
     })
-    const yes = $.Apply(Unwrap, [$.Number, $.Promise($.String)])
-    const no = $.Apply(Unwrap, [$.Number, $.Boolean])
+    const yes = Unwrap($.Number, $.Promise($.String))
+    const no = Unwrap($.Number, $.Boolean)
     expectTypeOf<$.TypeDenotes<typeof yes>>().toEqualTypeOf<string>()
     expectTypeOf<$.TypeDenotes<typeof no>>().toEqualTypeOf<number>()
   })
@@ -216,10 +216,10 @@ test("a type alias body receives its params by name, constraints included", () =
         return $.Object({ value: got })
       },
     })
-    const applied = $.Apply(Box, [$.Literal("ok")])
+    const applied = Box($.Literal("ok"))
     expectTypeOf<$.TypeDenotes<typeof applied>>().toEqualTypeOf<{ value: "ok" }>()
     // @ts-expect-error - T must extend string
-    $.Apply(Box, [$.Number])
+    Box($.Number)
 
     const Pair = yield* $.type("Pair", {
       params: [T, $.TypeParam("U", T)],
@@ -228,9 +228,9 @@ test("a type alias body receives its params by name, constraints included", () =
         return $.Tuple(got, U)
       },
     })
-    $.Apply(Pair, [$.String, $.Literal("ok")])
+    Pair($.String, $.Literal("ok"))
     // @ts-expect-error - U must extend the argument supplied for T
-    $.Apply(Pair, [$.Literal("ok"), $.String])
+    Pair($.Literal("ok"), $.String)
     return Pair
   })
   assert.equal(seen, T)
@@ -594,7 +594,7 @@ test("a declared generic with infer resolves when applied", () => {
       params: [T],
       body: ({ T }) => $.Conditional(T, $.Promise($.Infer("U")), ({ U }) => U, T),
     })
-    const applied = $.Apply(Unwrap, [$.Promise($.Number)])
+    const applied = Unwrap($.Promise($.Number))
     expectTypeOf<$.TypeDenotes<typeof applied>>().toEqualTypeOf<number>()
     Resolved = yield* $.type("Resolved", applied)
     return null
@@ -606,10 +606,10 @@ test("a host generic stays symbolic until its argument is concrete", () => {
   const T = $.TypeParam("T")
   $.build(function*() {
     const Wrap = yield* $.type("Wrap", { params: [T], body: ({ T }) => $.Promise(T) })
-    const applied = $.Apply(Wrap, [$.Number])
+    const applied = Wrap($.Number)
     expectTypeOf<$.TypeDenotes<typeof applied>>().toEqualTypeOf<Promise<number>>()
-    const Twice = yield* $.type("Twice", { params: [T], body: ({ T }) => $.Apply(Wrap, [$.Apply(Wrap, [T])]) })
-    const twice = $.Apply(Twice, [$.String])
+    const Twice = yield* $.type("Twice", { params: [T], body: ({ T }) => Wrap(Wrap(T)) })
+    const twice = Twice($.String)
     expectTypeOf<$.TypeDenotes<typeof twice>>().toEqualTypeOf<Promise<Promise<string>>>()
     return null
   })

@@ -5,7 +5,7 @@ import * as $ from "ts-macros"
 import { emitTs } from "ts-macros/emit"
 import { nodeOf } from "ts-macros/ir"
 import type { FunctionImpl } from "../src/declaration.ts"
-import type { Declared, Variable } from "../src/types/core.ts"
+import { isType } from "../src/node.ts"
 import { expectTypeOf } from "./typing.ts"
 
 test("binding declarations and references agree on annotations, widening, and freshness", () => {
@@ -72,13 +72,21 @@ test("type alias bodies are resolved once at construction and keep parameter ide
   assert.equal(runs, 1)
 
   const program = $.build(function*() {
-    yield* $.type("Count", $.Number)
-    yield* $.type("Named", { params: [T], body: ({ T }) => T })
-    return yield* alias
+    const Count = yield* $.type("Count", $.Number)
+    const Named = yield* $.type("Named", { params: [], body: () => Count })
+    const Box = yield* alias
+    return { Count, Named, Box }
   })
-  expectTypeOf<$.TypeDenotes<typeof program.result>>().toEqualTypeOf<Declared<[typeof T], { value: Variable<"T"> & string }>>()
+  const { Count, Named, Box } = program.result
+  assert.ok(isType(Count) && isType(Named))
+  assert.equal(isType(Box), false)
+  const boxed = Box($.Literal("text"))
+  assert.ok(isType(boxed))
+  assert.equal(boxed.id, alias.declaration.id)
+  expectTypeOf<$.TypeDenotes<typeof Named>>().toEqualTypeOf<number>()
+  expectTypeOf<$.TypeDenotes<typeof boxed>>().toEqualTypeOf<{ value: "text" }>()
   assert.equal(runs, 1)
-  assert.equal(emitTs(program), "type Count = number;\ntype Named<T extends string> = T;\ntype Box<T extends string> = { value: T };")
+  assert.equal(emitTs(program), "type Count = number;\ntype Named = Count;\ntype Box<T extends string> = { value: T };")
 })
 
 test("type alias callbacks reject non-type results at construction", () => {

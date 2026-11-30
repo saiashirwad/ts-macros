@@ -706,12 +706,6 @@ export interface Instantiation<
     : Type.Function | undefined
 }
 
-type CheckTypeArgs<TypeParams extends Type.AnyTypeParams, TypeArgs extends Type.Type<any>[]> =
-    Type.CheckTypeArgs<TypeParams, TypeArgs> extends infer Check ?
-      Check extends Type.ArityError<any, any> | Type.ConstraintError<any, any, any> ? [Check]
-    : TypeArgs
-  : never
-
 export const instantiate = <
   Params extends AnyParams,
   Return,
@@ -720,7 +714,7 @@ export const instantiate = <
   T extends Metadata,
 >(
   callee: Handle<Expr<GenericSignature<Params, Return, TypeParams>, T> & { readonly typeParams: TypeParams }>,
-  ...typeArgs: CheckTypeArgs<TypeParams, TypeArgs>
+  ...typeArgs: Type.CheckTypeArgs<TypeParams, TypeArgs>
 ): Expression<Instantiation<Params, Return, TypeParams, TypeArgs, T>> =>
   wrap(
     typed({ kind: "instantiation", callee: nodeOf(callee), typeArgs: typeArgs as Type.Type<any>[] }) as Instantiation<

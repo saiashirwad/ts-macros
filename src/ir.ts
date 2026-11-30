@@ -61,6 +61,6 @@ export type {
   WhileStatement,
 } from "./statement.ts"
 export { sameType } from "./types/algebra.ts"
-export type { Fn, Generic, Inferred, Op, Type, Variable } from "./types/core.ts"
-export { type AnyType, type Field, fieldOf, type Fields, type Primitive, type TypeRef } from "./types/nodes.ts"
+export type { Generic, Inferred, Op, Type, Variable } from "./types/core.ts"
+export { type AnyType, type Field, fieldOf, type Fields, type GenericType, type Primitive, type TypeRef } from "./types/nodes.ts"
 export { annotations, children, typeChildren, type ValueNode, walk, walkType } from "./walk.ts"

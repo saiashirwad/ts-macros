@@ -40,6 +40,8 @@ Passing `"21"` rather than `21` is a type error in the builder, before any code 
 
 Property reads and calls build stage-2 expressions. For example, `row.name.toUpperCase()` reads `name` and calls the string method when stage 2 runs. Call a generic function after supplying its type arguments with `$.instantiate(select, UserFields)(user)`. Operators and writes use builders such as `$.add(total, 1)` and `yield* $.assign(row.count, 1)`.
 
+A declared generic type takes its type arguments directly. For example, `Result(UserFields, $.Number)` builds the stage-2 type reference `Result<UserFields, number>`.
+
 - Read a fixed tuple with `pair[0]`. For a dynamic-length array or a stage-2 index, use `$.index(items, i)`. Its denotation includes `undefined` when the index can miss.
 - Use `$.prop(record, key)` for an open string index signature. Use `$.prop(promise, "then")` to read a stage-2 method that JavaScript also uses as a stage-1 protocol.
 - When stage 1 learns a field name from a schema, `$.checkedProp(row, key, $.String)` checks the field against the supplied type before constructing the read.

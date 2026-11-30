@@ -349,6 +349,11 @@ export interface TypeDeclaration<Body = unknown, Params extends Type.AnyTypePara
   readonly body: Type.Type<Body>
 }
 
+// A parameter list with unknown length can yield either form.
+type DeclaredType<Params extends Type.AnyTypeParams, Body> =
+  | ([] extends Params ? Type.TypeRef<Body> : never)
+  | (Params extends [] ? never : Type.GenericType<Params, Body>)
+
 export class TypeBuilder<Body = unknown, Params extends Type.AnyTypeParams = []> {
   readonly declaration: TypeDeclaration<Body, Params>
 
@@ -356,10 +361,11 @@ export class TypeBuilder<Body = unknown, Params extends Type.AnyTypeParams = []>
     this.declaration = declaration
   }
 
-  *[Symbol.iterator](): Generator<TypeDeclaration<Body, Params>, Type.TypeRef<Type.Declared<Params, Body>>, unknown> {
+  *[Symbol.iterator](): Generator<TypeDeclaration<Body, Params>, DeclaredType<Params, Body>, unknown> {
     yield makeStatement(this.declaration)
-    const { id, nameHint } = this.declaration
-    return makeType({ kind: "type-ref", id, nameHint, args: [] })
+    const { id, nameHint, params } = this.declaration
+    const reference = (...args: Type.Type<any>[]) => makeType({ kind: "type-ref" as const, id, nameHint, args })
+    return (params.length === 0 ? reference() : reference) as DeclaredType<Params, Body>
   }
 }
 
@@ -373,8 +379,10 @@ function type_<Body, const Params extends Type.AnyTypeParams>(
   name: string,
   spec: TypeAlias<Body, Params> & Checked<Type.CheckTypeParamNames<Params>>,
 ): TypeBuilder<Body, Params>
-function type_<Body>(name: string, bodyOrSpec: Type.Type<Body> | TypeAlias<Body, Type.AnyTypeParams>): TypeBuilder<Body, Type.AnyTypeParams> {
-  if (isType(bodyOrSpec)) return new TypeBuilder({ kind: "type-declaration", id: freshBindingId(), nameHint: name, params: [], body: bodyOrSpec })
+function type_<Body, Params extends Type.AnyTypeParams>(name: string, bodyOrSpec: Type.Type<Body> | TypeAlias<Body, Params>) {
+  if (isType(bodyOrSpec)) {
+    return new TypeBuilder<Body>({ kind: "type-declaration", id: freshBindingId(), nameHint: name, params: [], body: bodyOrSpec })
+  }
   if (typeof bodyOrSpec.body !== "function") throw new Error(`type "${name}" needs a type or a body callback`)
   const body = bodyOrSpec.body(typeParamBindings(bodyOrSpec.params))
   if (!isType(body)) throw new Error(`type "${name}" body must return a type`)

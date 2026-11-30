@@ -84,21 +84,34 @@ test("generic applications enforce arity and constraints", () => {
   const T = $.TypeParam("T", $.String)
   $.build(function*() {
     const Box = yield* $.type("Box", { params: [T], body: ({ T }) => $.Object({ value: T }) })
-    const boxed = $.Apply(Box, [$.Literal("valid")])
+    const boxed = Box($.Literal("valid"))
     assert.equal(boxed.args.length, 1)
-    assert.equal((boxed.args[0] as $.Literal).value, "valid")
+    assert.equal(boxed.args[0].value, "valid")
     // @ts-expect-error - Box needs one type argument
-    $.Apply(Box, [])
+    Box()
     // @ts-expect-error - Box takes one type argument
-    $.Apply(Box, [$.String, $.String])
-    $.Apply(Box, [$.Any])
+    Box($.String, $.String)
+    Box($.Any)
     // @ts-expect-error - unknown does not extend string
-    $.Apply(Box, [$.Unknown])
+    Box($.Unknown)
     // @ts-expect-error - T must extend string
-    $.Apply(Box, [$.Number])
+    Box($.Number)
     return null
   })
 })
+
+const unappliedGeneric = function*() {
+  const Result = yield* $.type("Result", { params: [$.TypeParam("T")], body: ({ T }) => T })
+  // @ts-expect-error - a parameter needs a type
+  $.param("x", Result)
+  // @ts-expect-error - a generic alias is neither an annotation nor a liftable initializer
+  $.let("x", Result)
+  // @ts-expect-error - an array needs an element type
+  $.Array(Result)
+  // @ts-expect-error - an alias body needs a type
+  $.type("Bad", Result)
+}
+void unappliedGeneric
 
 test("generic function instantiation enforces arity and constraints", () => {
   const T = $.TypeParam("T", $.String)
@@ -131,10 +144,10 @@ test("generic applications substitute earlier arguments into dependent constrain
   const U = $.TypeParam("U", T)
   $.build(function*() {
     const Pair = yield* $.type("Pair", { params: [T, U], body: ({ T, U }) => $.Tuple(T, U) })
-    const pair = $.Apply(Pair, [$.String, $.Literal("valid")])
+    const pair = Pair($.String, $.Literal("valid"))
     assert.equal(pair.args.length, 2)
     // @ts-expect-error - U must extend the argument supplied for T
-    $.Apply(Pair, [$.Literal("specific"), $.String])
+    Pair($.Literal("specific"), $.String)
 
     const pairFn = yield* $.fn("pair", {
       typeParams: [T, U],

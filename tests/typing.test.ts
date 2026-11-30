@@ -283,19 +283,19 @@ const programs = {
     const wrappedString = yield* $.const(
       "wrappedString",
       $.lift(false),
-      $.Apply(WrappedString, [$.Union($.String, $.Number)]),
+      WrappedString($.Union($.String, $.Number)),
     )
     typeOf(wrappedString).is<false>()
     const pair = yield* $.const(
       "pair",
       $.object({ first: $.lift(1), second: $.lift(2) }),
-      $.Apply(Pair, [$.Number]),
+      Pair($.Number),
     )
     typeOf(pair).is<{ first: number; second: number }>()
     const unwrapped = yield* $.const(
       "unwrapped",
       pair.first,
-      $.Apply(Unwrap, [$.Promise($.Number)]),
+      Unwrap($.Promise($.Number)),
     )
     typeOf(unwrapped).is<number>()
     return { same, unwrapped }

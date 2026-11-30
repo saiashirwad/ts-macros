@@ -11,7 +11,7 @@ export const program = $.build(function*() {
       ),
   })
 
-  const StringOrNumber = $.Apply(Result, [$.String, $.Number])
+  const StringOrNumber = Result($.String, $.Number)
 
   const Parse = yield* $.fn("parse", {
     params: [$.param("raw", $.String)],

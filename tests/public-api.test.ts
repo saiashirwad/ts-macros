@@ -45,6 +45,7 @@ test("lowercase expressions stay distinct from capitalized type nodes", () => {
 
   for (
     const name of [
+      "Apply",
       "call",
       "Decl",
       "Expr",
@@ -148,6 +149,9 @@ test("another package can emit declarations for exported authoring fragments usi
         "const next = $.external(\"next\", $.Function([], $.Unknown))",
         "export const branch = $.if($.isTypeof(next(), \"object\").and($.notNullish), function*(value) { yield* $.return(value) })",
         "export const program = $.build(function*() { return yield* saved })",
+        "export const boxBuilder = $.type(\"Box\", { params: [$.TypeParam(\"T\")], body: ({ T }) => $.Object({ value: T }) })",
+        "export const Box = $.build(function*() { return yield* boxBuilder }).result",
+        "export const boxed = Box($.String)",
       ].join("\n"),
     )
     const result = spawnSync(process.execPath, [

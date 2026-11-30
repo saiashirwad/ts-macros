@@ -271,7 +271,7 @@ export const cases = {
   readonlyArraySubstitution: {
     program: $.build(function*() {
       const list = yield* $.type("List", { params: [$.TypeParam("T")], body: ({ T }) => $.ReadonlyArray(T) })
-      return yield* $.const("actual", [1], $.Apply(list, [$.Number]))
+      return yield* $.const("actual", [1], list($.Number))
     }),
   },
   readonlyUnionIndex: {
@@ -582,7 +582,7 @@ export const cases = {
         params: [$.TypeParam("T")],
         body: ({ T }) => $.Array(T),
       })
-      yield* $.type("M", $.Conditional($.String, $.Infer("A_2"), () => $.Apply(a, [$.Number]), $.Never))
+      yield* $.type("M", $.Conditional($.String, $.Infer("A_2"), () => a($.Number), $.Never))
       return yield* $.const("actual", 1)
     }),
   },

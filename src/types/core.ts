@@ -35,14 +35,6 @@ export interface Generics<Args extends unknown[]> {
 
 export type GenericName = keyof Generics<any>
 
-/** the denotation of a generic type declaration: a body abstracted over params */
-export interface Fn<Params extends AnyTypeParams = AnyTypeParams, Body = unknown> {
-  readonly params: Params
-  readonly body: Body
-}
-
-export type Declared<Params extends AnyTypeParams, Body> = Params extends [] ? Body : Fn<Params, Body>
-
 declare const OpTypeId: unique symbol
 
 export interface Op<Name extends OpName, Args extends unknown[] = unknown[]> {
@@ -305,7 +297,7 @@ type BindingsOf<Params extends AnyTypeParams, Args extends unknown[]> =
 
 type SubstituteEach<Items extends unknown[], B> = { [K in keyof Items]: SubstituteWith<Items[K], B> }
 
-type ReduceGeneric<Name extends GenericName, Args extends unknown[]> = Abstract<Args> extends true ? Generic<Name, Args> : Generics<Args>[Name]
+export type ReduceGeneric<Name extends GenericName, Args extends unknown[]> = Abstract<Args> extends true ? Generic<Name, Args> : Generics<Args>[Name]
 
 type ReduceOp<Name extends OpName, Args extends unknown[]> = (
   Name extends "mapped" ? Abstract<Args[0]> : Name extends "cond" ? AnyTrue<Abstract<Args[0]> | Abstract<Args[1]>> : Abstract<Args>
@@ -359,13 +351,15 @@ type DistributeCond<C, Name extends string, P, T, E, B, Names extends string> =
 /** replaces every `Variable` named by `Params` with the matching entry of `Args`, reducing operators that become concrete */
 export type Substitute<Body, Params extends AnyTypeParams, Args extends unknown[]> = SubstituteWith<Body, BindingsOf<Params, Args>>
 
-export type ArityError<Expected, Got> = ["expected", Expected, "type args, got", Got]
+type ConstraintError<Name, Constraint, Got> = ["type argument for", Name, "must extend", Constraint, "got", Got]
 
-export type ConstraintError<Name, Constraint, Got> = ["type argument for", Name, "must extend", Constraint, "got", Got]
-
-export type CheckTypeArgs<Params extends AnyTypeParams, TypeArgs extends Type<any>[]> = TypeArgs["length"] extends Params["length"]
-  ? CheckTypeArgConstraints<Params, TypeArgs, Matched>
-  : ArityError<Params["length"], TypeArgs["length"]>
+export type CheckTypeArgs<Params extends AnyTypeParams, Args extends Type<any>[]> =
+    Args["length"] extends Params["length"] ?
+      CheckTypeArgConstraints<Params, Args, Matched> extends infer Check ?
+        Check extends [] ? Args
+      : [Check]
+    : never
+  : [["expected", Params["length"], "type args, got", Args["length"]]]
 
 type CheckTypeArgConstraints<Params extends AnyTypeParams, TypeArgs extends Type<any>[], Bindings> =
     Params extends [infer Head extends AnyTypeParam, ...infer Tail extends AnyTypeParams] ?
@@ -376,9 +370,3 @@ type CheckTypeArgConstraints<Params extends AnyTypeParams, TypeArgs extends Type
       : never
     : never
   : []
-
-export type Applied<Callee extends Type<any>, TypeArgs extends Type<any>[]> =
-    TypeDenotes<Callee> extends Fn<infer Params, infer Body> ?
-      CheckTypeArgs<Params, TypeArgs> extends ArityError<any, any> | ConstraintError<any, any, any> ? CheckTypeArgs<Params, TypeArgs>
-    : Substitute<Body, Params, ArgTypes<TypeArgs>>
-  : TypeDenotes<Callee>

@@ -56,8 +56,9 @@ test("a helper may declare the same const hint twice in one scope", () => {
 test("a helper may declare the same alias hint twice in one scope", () => {
   function* helper() {
     const alias = yield* $.type("Tmp", { params: [$.TypeParam("T")], body: ({ T }) => $.Array(T) })
-    yield* $.const("tmp", [1], $.Apply(alias, [$.Number]))
-    return alias
+    const numbers = alias($.Number)
+    yield* $.const("tmp", [1], numbers)
+    return numbers
   }
   const program = $.build(function*() {
     const first = yield* helper()
@@ -86,7 +87,7 @@ test("alias renaming avoids infer binders", () => {
       params: [$.TypeParam("T")],
       body: ({ T }) => $.Array(T),
     })
-    return yield* $.type("M", $.Conditional($.String, $.Infer("A_2"), () => $.Apply(a, [$.Number]), $.Never))
+    return yield* $.type("M", $.Conditional($.String, $.Infer("A_2"), () => a($.Number), $.Never))
   })
   assert.equal(emitTs(program), "const A = 0;\ntype A_3<T> = T[];\ntype M = string extends (infer A_2) ? A_3<number> : never;")
 })
@@ -113,6 +114,17 @@ test("alias references cannot escape their block", () => {
       yield* $.const("value", "x", alias)
       return null
     }), /does not resolve to an in-scope binding/)
+})
+
+test("calling a generic alias outside its scope still refers to its declaration", () => {
+  const Result = $.build(function*() {
+    return yield* $.type("Result", { params: [$.TypeParam("T")], body: ({ T }) => T })
+  }).result
+  assert.throws(() =>
+    $.build(function*() {
+      yield* $.type("Result", $.String)
+      yield* $.let("value", Result($.String))
+    }), /reference to "Result" does not resolve to an in-scope binding/)
 })
 
 test("callback-bound types cannot escape or capture a same-named outer parameter", () => {

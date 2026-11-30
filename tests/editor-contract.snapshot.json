@@ -133,7 +133,6 @@
     "expression-members": {
       "labels": [
         "Any",
-        "Apply",
         "Array",
         "BigInt",
         "Boolean",

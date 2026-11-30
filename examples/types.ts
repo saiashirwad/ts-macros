@@ -29,9 +29,9 @@ export const program = $.build(function*() {
 
   const Logger = yield* $.type("Logger", $.Function([Hook, $.rest("parts", $.Array($.String))], $.String))
 
-  const BoxedConfig = yield* $.type("BoxedConfig", $.Apply(Boxed, [Config]))
+  const BoxedConfig = yield* $.type("BoxedConfig", Boxed(Config))
 
-  const Resolved = yield* $.type("Resolved", $.Apply(Unwrap, [$.Promise($.Number)]))
+  const Resolved = yield* $.type("Resolved", Unwrap($.Promise($.Number)))
 
   const address = yield* $.fn("address", {
     params: [$.param("config", Named)],

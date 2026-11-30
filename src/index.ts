@@ -42,7 +42,6 @@ export { assign, break, continue, do, forOf, guard, if, type NonLoopStatement, r
 export type { Type, TypeDenotes } from "./types/core.ts"
 export {
   Any,
-  Apply,
   Array,
   BigInt,
   Boolean,

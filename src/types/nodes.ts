@@ -2,19 +2,17 @@ import type { AnyParam, CheckParams, Param, PlainParams } from "../expr.ts"
 import { type Checked, isType, makeType, type ValueBinding } from "../node.ts"
 import { freeTypeParams, typeChildren } from "../walk.ts"
 import type {
-  Applied,
   ArgTypes,
-  ArityError,
+  CheckTypeArgs,
   CondDenote,
-  ConstraintError,
-  Fn,
-  Generic,
   IndexDenote,
   Inferred,
   IsAny,
   KeyOfDenote,
   LogicalDenote,
   MappedDenote,
+  ReduceGeneric,
+  Substitute,
   TemplateInterpolation,
   TemplateInterpolationError,
   TmplDenote,
@@ -400,14 +398,10 @@ export interface TypeRef<A = unknown> extends Type<A>, ValueBinding {
   readonly args: Type<any>[]
 }
 
-/** applies a declared generic type to arguments; the result is a reference to `callee` with those args */
-export const Apply = <Callee extends TypeRef<any>, const Args extends Type<any>[]>(
-  callee: Callee,
-  args: Args,
-  ..._check: [Applied<Callee, Args>] extends [ArityError<any, any> | ConstraintError<any, any, any>] ? [Applied<Callee, Args>] : []
-): TypeRef<Applied<Callee, Args>> & { readonly args: Args } => makeType({ kind: "type-ref", id: callee.id, nameHint: callee.nameHint, args })
-
-type PromiseRef = TypeRef<Fn<[TypeParam<"T">], Generic<"Promise", [Variable<"T">]>>>
+/** A generic alias takes type arguments in stage 1 and builds a reference to the declaration. */
+export type GenericType<Params extends AnyTypeParams, Body> = <const Args extends Type<any>[]>(
+  ...args: CheckTypeArgs<Params, Args>
+) => TypeRef<Substitute<Body, Params, ArgTypes<Args>>> & { readonly args: Args }
 
 /**
  * A host type the program uses but does not declare, such as `Date` or
@@ -426,8 +420,11 @@ export function External<A>(name: string, ...args: Type<any>[]): External<A> {
   return makeType({ kind: "external", name, args })
 }
 
+// Resolve the argument's denotation before checking it for symbolic types.
+type PromiseDenotes<A extends Type<any>> = TypeDenotes<A> extends infer Value ? ReduceGeneric<"Promise", [Value]> : never
+
 /** the host `Promise<A>`; like `Array`, but external, because a promise has no structure to spell */
-export const Promise = <const A extends Type<any>>(value: A): External<Applied<PromiseRef, [A]>> & { readonly args: [A] } =>
+export const Promise = <const A extends Type<any>>(value: A): External<PromiseDenotes<A>> & { readonly args: [A] } =>
   makeType({ kind: "external", name: "Promise", args: [value] as [A] })
 
 /** every type node kind, so passes and emitters can switch exhaustively */

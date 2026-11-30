@@ -43,7 +43,7 @@ test("Promise metadata, alias application, and infer patterns preserve their arg
 
   const program = $.build(function*() {
     const Wrap = yield* $.type("Wrap", { params: [T], body: () => symbolic })
-    const wrapped = $.Apply(Wrap, [$.Number])
+    const wrapped = Wrap($.Number)
     assertType<Equal<$.TypeDenotes<typeof wrapped>, Promise<number>>>()
     yield* $.type("Wrapped", wrapped)
     const nested = $.Promise($.Promise($.Number))
@@ -53,7 +53,7 @@ test("Promise metadata, alias application, and infer patterns preserve their arg
       params: [T],
       body: ({ T }) => $.Conditional(T, $.Promise($.Infer("U")), ({ U }) => U, T),
     })
-    const unwrapped = $.Apply(Unwrap, [nested])
+    const unwrapped = Unwrap(nested)
     assertType<Equal<$.TypeDenotes<typeof unwrapped>, Promise<number>>>()
     return yield* $.type("Unwrapped", unwrapped)
   })

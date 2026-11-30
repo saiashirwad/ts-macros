@@ -39,10 +39,10 @@ export const program = $.build(function*() {
     $.Template(["/", ""], $.Union($.Literal("users"), $.Literal("health"))),
   )
 
-  const UserFields = yield* $.type("UserFields", $.Apply(Fields, [Query]))
-  const Id = yield* $.type("Id", $.Apply(At, [Query, $.Literal("id")]))
-  const Parsed = yield* $.type("Parsed", $.Apply(Result, [UserFields, $.Number]))
-  const Settled = yield* $.type("Settled", $.Apply(Unwrap, [$.Promise(Parsed)]))
+  const UserFields = yield* $.type("UserFields", Fields(Query))
+  const Id = yield* $.type("Id", At(Query, $.Literal("id")))
+  const Parsed = yield* $.type("Parsed", Result(UserFields, $.Number))
+  const Settled = yield* $.type("Settled", Unwrap($.Promise(Parsed)))
 
   const select = yield* $.fn("select", {
     typeParams: [$.TypeParam("T", UserFields)],
@@ -92,7 +92,7 @@ export const program = $.build(function*() {
   const outcome = yield* $.const("outcome", settle("u_1", 20))
 
   // @ts-expect-error - Result's E must extend number
-  $.Apply(Result, [$.String, $.String])
+  Result($.String, $.String)
   // @ts-expect-error - select's T must extend UserFields
   $.instantiate(select, $.String)
 
