@@ -3,31 +3,31 @@
   "observations": {
     "saved-id": {
       "kind": "markdown",
-      "text": "```typescript\nconst savedId: $.Ref<Id, false, false, [], Metadata>\n```"
+      "text": "```typescript\nconst savedId: $.Ref<Id, \"const\">\n```"
     },
     "saved-tree": {
       "kind": "markdown",
-      "text": "```typescript\nconst savedTree: $.Ref<Tree, false, false, [], Metadata>\n```"
+      "text": "```typescript\nconst savedTree: $.Ref<Tree, \"const\">\n```"
     },
     "fresh-literal": {
       "kind": "markdown",
-      "text": "```typescript\nconst fresh: $.Ref<\"draft\", false, true, [], $.Literal<\"draft\">>\n```"
+      "text": "```typescript\nconst fresh: $.Ref<\"draft\", \"fresh\">\n```"
     },
     "union-state": {
       "kind": "markdown",
-      "text": "```typescript\nconst status: $.Ref<\"done\" | \"draft\", true, false, [], $.Union<[$.Literal<\"draft\">, $.Literal<\"done\">]>>\n```"
+      "text": "```typescript\nconst status: $.Ref<\"done\" | \"draft\", \"let\" | \"typed\">\n```"
     },
     "object-binding": {
       "kind": "markdown",
-      "text": "```typescript\nconst row: $.Ref<ObjectExprFields<{\n    readonly label: LiteralExpr<\"draft\">;\n    readonly count: LiteralExpr<1>;\n}>, false, false, [], $.Object<Fields>>\n```"
+      "text": "```typescript\nconst row: $.Ref<{\n    label: string;\n    count: number;\n}, \"object\">\n```"
     },
     "tree-children": {
       "kind": "markdown",
-      "text": "```typescript\nconst children: Projected<Tree, Metadata, \"children\">\n```"
+      "text": "```typescript\nconst children: $.Expr<Tree[], \"writable\">\n```"
     },
     "primitive-call": {
       "kind": "markdown",
-      "text": "```typescript\nconst uppercase: Expression<CallExpr<Expr<unknown, Metadata>[], string, Metadata>>\n```"
+      "text": "```typescript\nconst uppercase: $.Expr<string, \"call\">\n```"
     },
     "tree-members": {
       "labels": [
@@ -104,11 +104,15 @@
     },
     "call-result": {
       "kind": "markdown",
-      "text": "```typescript\nconst result: $.Ref<number, false, false, [], Metadata>\n```"
+      "text": "```typescript\nconst result: $.Ref<number, \"const\">\n```"
     },
     "generic-call": {
       "kind": "markdown",
-      "text": "```typescript\nconst same: $.Ref<number, false, false, [], $.Type<any> & $.Type<number>>\n```"
+      "text": "```typescript\nconst same: $.Ref<number, \"described\">\n```"
+    },
+    "named-result": {
+      "kind": "markdown",
+      "text": "```typescript\nconst outcome: $.Ref<{\n    ok: true;\n    value: string;\n} | {\n    ok: false;\n    error: number;\n}, \"named\">\n```"
     },
     "object-denotation": {
       "kind": "markdown",
@@ -121,9 +125,9 @@
     "tree-call-signature": {
       "signatures": [
         {
-          "label": "takeTree(...args: CallArguments<[value: Tree], [$.Ref<Tree, false, false, [], Metadata>]>): Expression<CallExpr<Expr<unknown, Metadata>[], number, undefined>>",
+          "label": "takeTree(...args: CallArguments<[value: Tree], [$.Ref<Tree, \"const\">]>): $.Expr<number, \"call\">",
           "parameters": [
-            "...args: CallArguments<[value: Tree], [$.Ref<Tree, false, false, [], Metadata>]>"
+            "...args: CallArguments<[value: Tree], [$.Ref<Tree, \"const\">]>"
           ]
         }
       ],

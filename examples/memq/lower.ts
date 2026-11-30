@@ -31,10 +31,10 @@ const placeholderTypes = (cond: Cond | null, into: Record<string, $.Type<Scalar>
   return into
 }
 
-const value = <T extends Scalar>(v: Value<T>, params: $.Expr<unknown, $.Object>, type: $.Type<T>): T | $.Expr<T> =>
+const value = <T extends Scalar>(v: Value<T>, params: $.Expr<unknown, "object">, type: $.Type<T>): T | $.Expr<T> =>
   v.k === "lit" ? v.v : $.checkedProp(params, v.name, type)
 
-const condition = (row: $.Expr<unknown, $.Object>, c: Cond, params: $.Expr<unknown, $.Object>): $.In<boolean> => {
+const condition = (row: $.Expr<unknown, "object">, c: Cond, params: $.Expr<unknown, "object">): $.In<boolean> => {
   switch (c.k) {
     case "cmp":
       switch (c.kind) {
@@ -69,7 +69,7 @@ export const lower = (plan: QueryPlan, table: Table) => {
   const Output = select
     ? $.Object(Object.fromEntries(Object.entries(select).map(([key, column]): [string, $.Type<Scalar>] => [key, column.type])))
     : Row
-  const project = (row: $.Expr<Row, $.Object>): $.Expr<Row> =>
+  const project = (row: $.Expr<Row, "object">): $.Expr<Row> =>
     select
       ? $.object(
         Object.fromEntries(

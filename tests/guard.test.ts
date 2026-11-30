@@ -368,7 +368,7 @@ test("a narrowed alias cannot resolve outside its branch or in an else branch", 
   for (const inElse of [false, true]) {
     assert.throws(() =>
       $.build(function*() {
-        let escaped: $.Ref<string, false> | undefined
+        let escaped: $.Ref<string> | undefined
         const input = yield* $.let("input", $.Unknown)
         const builder = $.if($.isTypeof(input, "string"), function*(value) {
           escaped = value
@@ -476,6 +476,9 @@ test("guard misuse is rejected rather than assigning an inaccurate denotation", 
     const saved = yield* $.const("saved", raw)
     // @ts-expect-error saving an opaque value does not provide its type metadata
     $.notNullish(saved)
+    const fresh = yield* $.const("fresh", $.cond(true, "draft", raw))
+    // @ts-expect-error a fresh alternative cannot supply the other alternative's missing descriptor
+    $.notNullish(fresh)
     // @ts-expect-error a call through an opaque signature has no witnessed return type
     $.notNullish($.external<() => unknown>("next")())
     // @ts-expect-error numeric negation of an opaque external has no runtime type descriptor
@@ -514,6 +517,46 @@ test("guards inspect concrete descriptors and use named types as instance witnes
   assert.ok(sameType($.isTypeof(callable, "function").type, $.External("Function")))
   const inspect = (type: $.Type<unknown>) => $.isTypeof($.external("raw", type), "number").type
   assert.equal(inspect($.Number), $.Number)
+})
+
+test("saved fields and calls keep the evidence each guard inspects", () => {
+  $.build(function*() {
+    const DateType = yield* $.type("DateType", $.External<Date>("Date"))
+    const row = yield* $.const(
+      "row",
+      $.external(
+        "source",
+        $.Object({
+          value: $.Unknown,
+          date: DateType,
+          next: $.Function([], $.Object({ date: DateType, value: $.Unknown })),
+        }),
+      ),
+    )
+    const read = yield* $.fn("read", { returns: DateType, body: () => row.date })
+    const genericRead = yield* $.fn("genericRead", {
+      typeParams: [$.TypeParam("T")],
+      returns: () => DateType,
+      body: () => row.date,
+    })
+    const saved = yield* $.const("saved", read())
+    const next = row.next()
+    assert.equal($.isTypeof(row.value, "string").type, $.String)
+    assert.equal($.isTypeof(next.value, "number").type, $.Number)
+    assert.equal(nodeOf($.checkedProp(next, "date", DateType)).type, DateType)
+    assert.doesNotThrow(() => $.notNullish(saved))
+    const rejected = () => {
+      // @ts-expect-error a call returning a named type supplies no structure for typeof
+      $.isTypeof(saved, "object")
+      // @ts-expect-error substituting type arguments preserves a named return
+      $.isTypeof($.instantiate(genericRead, $.Number)(), "object")
+      // @ts-expect-error the nested field keeps its named descriptor after the call
+      $.in("getTime", next.date)
+      // @ts-expect-error adding null to a named descriptor still leaves a named member
+      $.isTypeof($.external("maybe", $.Union(nodeOf(saved).type, $.Null)), "object")
+    }
+    void rejected
+  })
 })
 
 test("and reapplies refinements, short circuits, and saves a shared subject once", () => {
@@ -958,7 +1001,7 @@ test("guarded else remains lazy, preserves returns and loop yields, and scopes a
   assert.notEqual(ids[0], ids[1])
   assert.throws(() =>
     $.build(function*() {
-      let escaped: $.Ref<number, false> | undefined
+      let escaped: $.Ref<number> | undefined
       const input = yield* $.let("input", $.Union($.String, $.Number))
       yield* $.if($.isTypeof(input, "string"), function*() {}).else(function*(rest) {
         escaped = rest

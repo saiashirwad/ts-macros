@@ -1,4 +1,5 @@
 import { type Block, materializeBody } from "./block.ts"
+import type { Capability, Descriptor, Evidence, IndexCapability } from "./capability.ts"
 import { type AnyFnSpec, type CheckedFnSpec, type FnResult, functionSpec, type GenericFnSpec, type ImplReturn } from "./declaration.ts"
 import { type BindingId, type Checked, type FailedCheck, freshBindingId, isType, makeNode, type Node, type ValueBinding } from "./node.ts"
 import {
@@ -10,7 +11,8 @@ import {
   type NodeOf,
   nodeOf,
   objectNode,
-  type Ref as Binding,
+  type Projection,
+  type Ref as AuthorRef,
   wrap,
 } from "./proxy.ts"
 import type { NonLoopStatement, Phase, Statement } from "./statement.ts"
@@ -211,7 +213,7 @@ export const ref = <A, Mutable extends boolean, Fresh extends boolean, T extends
   mutable: Mutable,
   fresh: Fresh,
   typeParams?: TypeParams,
-): Binding<A, Mutable, Fresh, TypeParams, T> => {
+): Handle<Ref<A, Mutable, Fresh, TypeParams, T>> => {
   const node: Ref<A, Mutable, Fresh, TypeParams, T> = makeNode({
     kind: "ref",
     id,
@@ -221,7 +223,7 @@ export const ref = <A, Mutable extends boolean, Fresh extends boolean, T extends
     typeParams: (typeParams ?? []) as TypeParams,
     type,
   })
-  return wrap(node) as Binding<A, Mutable, Fresh, TypeParams, T>
+  return wrap(node)
 }
 
 /**
@@ -239,9 +241,13 @@ interface ExternalOptions {
 }
 
 /** An external with a stage-1 denotation. Set `from` to import it by name as a namespace. */
-export function external<A>(name: string, options?: ExternalOptions): Expression<ExternalExpr<A, undefined>>
+export function external<A>(name: string, options?: ExternalOptions): AuthorExpr<A, "external">
 /** The type node supplies both the denotation and the metadata for property reads and guards. */
-export function external<T extends Type.Type<any>>(name: string, type: T, options?: ExternalOptions): Expression<ExternalExpr<Type.TypeDenotes<T>, T>>
+export function external<T extends Type.Type<any>>(
+  name: string,
+  type: T,
+  options?: ExternalOptions,
+): AuthorExpr<Type.TypeDenotes<T>, "external" | Capability<T>>
 export function external(name: string, typeOrOptions?: Type.Type<any> | ExternalOptions, options?: ExternalOptions): Handle {
   if (isType(typeOrOptions)) return wrap(makeNode({ kind: "external", name, type: typeOrOptions, source: options?.from }))
   const source = typeOrOptions && "from" in typeOrOptions ? typeOrOptions.from : undefined
@@ -265,9 +271,11 @@ export interface ExprFields {
   readonly [key: string]: Expr<any>
 }
 
-export type ObjectExprFields<F extends ExprFields> = {
-  -readonly [K in keyof F]: WidenFresh<F[K]>
-}
+export type ObjectExprFields<F extends ExprFields> =
+  & {
+    -readonly [K in keyof F]: WidenFresh<F[K]>
+  }
+  & {}
 
 export interface ObjectExpr<F extends ExprFields = ExprFields, T extends Type.Object | undefined = Type.Object | undefined>
   extends Expr<ObjectExprFields<F>, T>
@@ -288,10 +296,14 @@ type FieldMetadata<T> =
     : F
   : Extract<T, Type.Type<any>>
 
-export type PropMetadata<T, K extends string> =
-    T extends Type.Object<infer Fields> ?
+export type PropMetadata<T, A, K extends keyof A & (string | number)> =
+    T extends Type.Object & Evidence<infer Fields> ? Descriptor<
+      PropResult<A, K>,
+      K extends keyof Fields ? Fields[K] : `${K}` extends keyof Fields ? Fields[`${K}`] : "described"
+    >
+  : T extends Type.Object<infer Fields> ?
       string extends keyof Fields ? Type.Type<any>
-    : K extends keyof Fields ? FieldMetadata<Fields[K]>
+    : `${K}` extends keyof Fields ? FieldMetadata<Fields[`${K}`]>
     : Type.Type<any>
   : K extends "length" ?
       T extends Type.Tuple<infer Items> ? Type.Literal<Items["length"]>
@@ -316,8 +328,10 @@ export interface Prop<A = unknown, W = unknown, T extends Metadata = Metadata> e
   readonly [Write]?: W
 }
 
-export type Projected<A, T extends Metadata, K extends keyof A & (string | number)> = Expression<
-  Prop<PropResult<A, K>, PropWriteType<A, K>, PropMetadata<T, `${K}`>>
+export type Projected<A, T extends Metadata, K extends keyof A & (string | number)> = Projection<
+  PropResult<A, K>,
+  PropWriteType<A, K>,
+  PropMetadata<T, A, K>
 >
 
 export const prop = <const O, const K extends string & keyof Value<O>>(
@@ -325,19 +339,13 @@ export const prop = <const O, const K extends string & keyof Value<O>>(
   key: K & ("then" | Exclude<keyof Value<O>, DeclaredKeys<Value<O>>>),
   ..._check: CheckLiftable<O>
 ): Projected<Value<O>, Lift<O>["type"], K> =>
-  wrap(
-    typed({ kind: "prop", object: liftNode(object), key }) as Prop<
-      PropResult<Value<O>, K>,
-      PropWriteType<Value<O>, K>,
-      PropMetadata<Lift<O>["type"], `${K}`>
-    >,
-  )
+  wrap(typed({ kind: "prop", object: liftNode(object), key })) as unknown as Projected<Value<O>, Lift<O>["type"], K>
 
 export const checkedProp = <T extends Type.Type<any>>(
   expr: Handle<Expr<unknown, Type.Object>>,
   key: string,
   expected: T,
-): AuthorExpr<Type.TypeDenotes<T>, T> => {
+): AuthorExpr<Type.TypeDenotes<T>, Capability<T>> => {
   const object = nodeOf(expr)
   const type = object.type
   if (type?.kind !== "object") throw new Error(`checkedProp requires concrete object metadata for "${key}"`)
@@ -347,7 +355,10 @@ export const checkedProp = <T extends Type.Type<any>>(
   const field = Type.fieldOf(entry)
   if (field.optional) throw new Error(`checkedProp cannot read optional field "${key}" as required`)
   if (!sameType(field.type, expected)) throw new Error(`checkedProp type witness does not match field "${key}"`)
-  return wrap(makeNode({ kind: "prop", object, key, type: expected }) as Expr<Type.TypeDenotes<T>, T>) as AuthorExpr<Type.TypeDenotes<T>, T>
+  return wrap(makeNode({ kind: "prop", object, key, type: expected }) as Expr<Type.TypeDenotes<T>, T>) as unknown as AuthorExpr<
+    Type.TypeDenotes<T>,
+    Capability<T>
+  >
 }
 
 // As for optional properties, indexed reads include implicit undefined but
@@ -375,20 +386,6 @@ type CheckIndex<O, I extends number> =
     : ["tuple index is out of range", I]
   : ["cannot index", O]
 
-type KnownIndex<T> =
-    T extends typeof Type.Number | Type.Literal<number> ? true
-  : T extends Type.Union<infer Members> ? KnownIndex<Members[number]>
-  : false
-
-type IndexMetadata<T, I> =
-    T extends Type.Array<any, boolean> ? Type.Type<any>
-  : T extends Type.Tuple<infer Items> ?
-      I extends Type.Literal<infer N extends number> ? Items[N]
-    : false extends KnownIndex<I> ? Metadata
-    : Type.Type<any>
-  : T extends Type.Union<infer Members> ? IndexMetadata<Members[number], I>
-  : Metadata
-
 export interface Index<A = unknown, W = unknown, T extends Metadata = Metadata> extends Expr<A, T> {
   readonly kind: "index"
   readonly object: Expr<any>
@@ -396,22 +393,24 @@ export interface Index<A = unknown, W = unknown, T extends Metadata = Metadata> 
   readonly [Write]?: W
 }
 
-type IndexedNode<O extends readonly unknown[], T, I extends number, IT> = Index<IndexResult<O, I>, IndexWriteType<O, I>, IndexMetadata<T, IT>>
-export type Indexed<O extends readonly unknown[], T, I extends number, IT> = Expression<IndexedNode<O, T, I, IT>>
+export type Indexed<O extends readonly unknown[], T, I extends number, IT> = Projection<
+  IndexResult<O, I>,
+  IndexWriteType<O, I>,
+  Descriptor<IndexResult<O, I>, IndexCapability<Capability<T>, I, Capability<IT>>>,
+  "index"
+>
 
 export const index = <const O, const I extends In<number>>(
   object: O,
   at: I,
   ..._check: [...CheckLiftable<O>, ...CheckLiftable<I>, ...CheckIndex<Value<O>, Value<I>>]
 ): Indexed<Extract<Value<O>, readonly unknown[]>, Lift<O>["type"], Value<I>, Lift<I>["type"]> =>
-  wrap(
-    typed({ kind: "index", object: liftNode(object), index: liftNode(at) }) as IndexedNode<
-      Extract<Value<O>, readonly unknown[]>,
-      Lift<O>["type"],
-      Value<I>,
-      Lift<I>["type"]
-    >,
-  )
+  wrap(typed({ kind: "index", object: liftNode(object), index: liftNode(at) })) as unknown as Indexed<
+    Extract<Value<O>, readonly unknown[]>,
+    Lift<O>["type"],
+    Value<I>,
+    Lift<I>["type"]
+  >
 
 /** an element is inferred the way a `let` would infer it */
 export interface ArrayExpr<Elements extends Expr<any>[], T extends Type.Array | undefined = Type.Array | undefined>
@@ -596,10 +595,12 @@ export type PlainParams<Params extends AnyParams> =
     : never
   : []
 
+export type Binding<A, Tags> = [Tags] extends [never] ? AuthorRef<A> : AuthorRef<A, Tags>
+
 /** the refs an implementation receives, keyed by parameter name */
 export type ParamBindings<Params extends AnyParams> = {
   readonly [P in Params[number] as P["nameHint"]]: P extends Param<any, infer A, infer Form>
-    ? Binding<ParamBindingType<A, Form>, true, false, [], Form extends "optional" ? Type.Union<[P["type"], typeof Type.Undefined]> : P["type"]>
+    ? Binding<ParamBindingType<A, Form>, "let" | Capability<Form extends "optional" ? Type.Union<[P["type"], typeof Type.Undefined]> : P["type"]>>
     : never
 }
 
@@ -657,8 +658,8 @@ export interface GenericSignature<
 
 /** the ref a function declaration hands back: a generic one has to be instantiated before it can be called */
 export type FnRef<Params extends AnyParams, Return, TypeParams extends Type.AnyTypeParams, T extends Metadata = Metadata> = TypeParams extends []
-  ? Binding<(...args: PlainParams<Params>) => Return, false, false, [], T>
-  : Binding<GenericSignature<Params, Return, TypeParams>, false, false, TypeParams, T>
+  ? Binding<(...args: PlainParams<Params>) => Return, Capability<T>>
+  : AuthorRef<GenericSignature<Params, Return, TypeParams>, "generic" | Capability<T>>
 
 export interface CallExpr<Args extends Expr<any>[] = Expr<any>[], Return = unknown, T extends Metadata = Metadata> extends Expr<Return, T> {
   readonly kind: "call"
@@ -666,10 +667,7 @@ export interface CallExpr<Args extends Expr<any>[] = Expr<any>[], Return = unkno
   readonly args: Args
 }
 
-export type CallMetadata<T> =
-    T extends { readonly kind: "function"; readonly return: infer R extends Type.Type<any> } ? R
-  : T extends undefined ? undefined
-  : Metadata
+export type CallMetadata<T> = T extends { kind: "function"; return: infer R extends Type.Type<any> } ? R : Metadata
 
 type ArgumentErrors<P extends readonly unknown[], Args extends readonly unknown[]> = Exclude<
   { [K in keyof Args]: CheckContextual<Lift<Args[K]>, ElementTarget<P, K>> }[number],
@@ -690,21 +688,33 @@ export type InstantiateParams<Params extends AnyParams, TypeParams extends Type.
     : never
 }
 
+// Substitution changes the arguments to a named type but keeps its identity.
+// A symbolic return such as T can acquire a different descriptor altogether.
+type InstantiatedResult<T extends Type.Function, A> = "named" extends Capability<T["return"]> ? Type.Type<A> & Evidence<"named"> : Type.Type<A>
+
 export interface Instantiation<
   Params extends AnyParams = AnyParams,
   Return = unknown,
   TypeParams extends Type.AnyTypeParams = Type.AnyTypeParams,
   TypeArgs extends Type.Type<any>[] = Type.Type<any>[],
-  T extends Metadata = Metadata,
+  T extends Metadata = Type.Function | undefined,
 > extends
-  Expr<(...args: PlainParams<InstantiateParams<Params, TypeParams, TypeArgs>>) => Type.Substitute<Return, TypeParams, Type.ArgTypes<TypeArgs>>>
+  Expr<(...args: PlainParams<InstantiateParams<Params, TypeParams, TypeArgs>>) => Type.Substitute<Return, TypeParams, Type.ArgTypes<TypeArgs>>, T>
 {
   readonly kind: "instantiation"
   readonly callee: Expr<GenericSignature<Params, Return, TypeParams>> & { readonly typeParams: TypeParams }
   readonly typeArgs: TypeArgs
-  readonly type: T extends Type.Function ? SignatureType<Type.Type<Type.Substitute<Return, TypeParams, Type.ArgTypes<TypeArgs>>>>
-    : Type.Function | undefined
 }
+
+type Instantiated<Params extends AnyParams, Return, TypeParams extends Type.AnyTypeParams, TypeArgs extends Type.Type<any>[], T extends Metadata> =
+  Instantiation<
+    Params,
+    Return,
+    TypeParams,
+    TypeArgs,
+    T extends Type.Function ? SignatureType<InstantiatedResult<T, Type.Substitute<Return, TypeParams, Type.ArgTypes<TypeArgs>>>>
+      : Type.Function | undefined
+  >
 
 export const instantiate = <
   Params extends AnyParams,
@@ -715,9 +725,9 @@ export const instantiate = <
 >(
   callee: Handle<Expr<GenericSignature<Params, Return, TypeParams>, T> & { readonly typeParams: TypeParams }>,
   ...typeArgs: Type.CheckTypeArgs<TypeParams, TypeArgs>
-): Expression<Instantiation<Params, Return, TypeParams, TypeArgs, T>> =>
+): Expression<Instantiated<Params, Return, TypeParams, TypeArgs, T>> =>
   wrap(
-    typed({ kind: "instantiation", callee: nodeOf(callee), typeArgs: typeArgs as Type.Type<any>[] }) as Instantiation<
+    typed({ kind: "instantiation", callee: nodeOf(callee), typeArgs: typeArgs as Type.Type<any>[] }) as Instantiated<
       Params,
       Return,
       TypeParams,
@@ -726,7 +736,7 @@ export const instantiate = <
     >,
   )
 
-export type SignatureType<Declared extends Metadata> = Declared extends Type.Type<any> ? Type.Function & { readonly return: Declared }
+export type SignatureType<Declared extends Metadata> = Declared extends Type.Type<any> ? Type.Function<Type.Function["params"], Declared>
   : Type.Function | undefined
 
 export interface Arrow<

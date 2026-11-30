@@ -11,8 +11,8 @@ const literalValue = (type: $.Type<any> | undefined): string | number | bigint |
   (type as AnyType | undefined)?.kind === "literal" ? (type as $.Literal).value : null
 
 test("shadowed bindings keep distinct identities and types", () => {
-  let outer!: $.Ref<number, any, any>
-  let inner!: $.Ref<string, any, any>
+  let outer!: $.Ref<number, "fresh">
+  let inner!: $.Ref<string, "fresh">
   $.build(function*() {
     outer = yield* $.const("value", $.lift(1))
     yield* $.if($.lift(true), function*() {

@@ -20,7 +20,7 @@ type Path = readonly $.In<string | number>[]
 
 function* lower(
   node: Schema,
-  input: $.Expr<unknown, $.Type<unknown>>,
+  input: $.Expr<unknown, "described">,
   path: Path,
   issues: $.Expr<Issue[]>,
 ): Generator<$.NonLoopStatement, $.Expr<unknown>, unknown> {

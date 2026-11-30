@@ -507,12 +507,3 @@ export type ElementOf<A> =
     A extends readonly (infer E)[] ? E
   : A extends string ? string
   : never
-
-export type ElementMetadata<T> =
-    T extends Type.Array<infer E, boolean> ? E
-  : T extends Type.Tuple ? Type.Type<any>
-  : T extends Type.Primitive<"string"> | Type.Literal<string> ? typeof Type.String
-  : T extends Type.Union<infer Members> ?
-      undefined extends ElementMetadata<Members[number]> ? Type.Type<any> | undefined
-    : Type.Type<any>
-  : Type.Type<any> | undefined

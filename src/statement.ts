@@ -1,8 +1,10 @@
 import { type Block, type Body, drain, type LoopBody, materializeVoid } from "./block.ts"
+import type { Capability, ElementCapability } from "./capability.ts"
 import type { BindingDeclaration, FunctionDeclaration, TypeDeclaration } from "./declaration.ts"
 import * as Decl from "./declaration.ts"
 import {
   type AnyExpr,
+  type Binding,
   type CheckBoolean,
   type CheckContextual,
   type CheckLiftable,
@@ -18,9 +20,9 @@ import {
 } from "./expr.ts"
 import { type CheckComplement, type Complement, type Guard, initializeAlias } from "./guard.ts"
 import { type BindingId, freshBindingId, makeStatement, type ValueBinding, type Yieldable } from "./node.ts"
-import { type Expr as AuthorExpr, type Handle, liftNode, type NodeOf, nodeOf, type Ref as Binding } from "./proxy.ts"
+import { type Expr as AuthorExpr, type Handle, liftNode, type NodeOf, nodeOf, type Ref as AuthorRef } from "./proxy.ts"
 import type { Type } from "./types/index.ts"
-import { type ElementMetadata, type ElementOf, elementType, isFresh } from "./typing.ts"
+import { type ElementOf, elementType, isFresh } from "./typing.ts"
 import { walk } from "./walk.ts"
 
 /**
@@ -129,7 +131,7 @@ export interface IfStatement<P extends Phase = Phase> extends Yieldable {
   readonly else?: Block<Statement<P>> | undefined
 }
 
-type Narrowed<A> = Binding<A, false, false, [], Type<A>>
+type Narrowed<A> = AuthorRef<A, "described">
 type BindingBody<A = any> = (binding: Narrowed<A>) => Generator<Statement, void, unknown>
 type GeneratorYield<B> = B extends (...args: any[]) => Generator<infer Y, any, any> ? Y : never
 type GuardedValue<G> = G extends Guard<infer A> ? A : never
@@ -387,7 +389,7 @@ export interface ForOfStatement<P extends Phase = Phase> extends ValueBinding, Y
 interface ForOfSpec {
   readonly nameHint: string
   readonly iterable: Expr<any>
-  readonly body: (item: Binding<any, false>) => Generator<Statement, void, unknown>
+  readonly body: (item: AuthorRef<any>) => Generator<Statement, void, unknown>
 }
 
 export class ForOfBuilder<Yields = never> {
@@ -420,7 +422,7 @@ export const forOf = <
   const Name extends string,
   const It,
   const B extends (
-    item: Binding<ElementOf<Value<It>>, false, false, [], ElementMetadata<Lift<It>["type"]>>,
+    item: Binding<ElementOf<Value<It>>, ElementCapability<Capability<Lift<It>["type"]>, Value<It>>>,
   ) => Generator<Statement, void, unknown>,
 >(
   nameHint: Name,

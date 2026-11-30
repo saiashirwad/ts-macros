@@ -1,3 +1,4 @@
+import type { Capability, UnsupportedGuard } from "./capability.ts"
 import * as Expr from "./expr.ts"
 import { freshBindingId } from "./node.ts"
 import { type Denotes, type Expr as AuthorExpr, type Handle, type NodeOf, nodeOf, type Ref } from "./proxy.ts"
@@ -31,7 +32,7 @@ export type Reject<R extends Refinement, A> = (R & { readonly input: A })["negat
 export type CheckReject<R extends Refinement, A> = (R & { readonly input: A })["negativeCheck"]
 
 declare const SubjectId: unique symbol
-type Subject<A, Id> = Ref<A, false, false, [], Type.Type<A>> & { readonly [SubjectId]: Id }
+type Subject<A, Id> = Ref<A, "described"> & { readonly [SubjectId]: Id }
 
 interface GuardTest<R extends Refinement> {
   readonly test: Guard<any>["test"]
@@ -132,22 +133,8 @@ type CheckConcrete<A> =
 
 const concreteKinds = ["primitive", "literal", "template-literal", "object", "array", "tuple", "function"] as const
 
-// A Type<A> passed through a helper can still carry any descriptor at runtime.
-// Reject a known incompatible kind, including one member of a union.
-type Uninspectable<T, ObjectOnly extends boolean> =
-    Type.IsAny<T> extends true ? never
-  : T extends Type.Union<infer Members> ? Uninspectable<Members[number], ObjectOnly>
-  : T extends { readonly kind: infer K extends string } ?
-      string extends K ? never
-    : K extends "object" | "primitive" | "intersection" ? never
-    : ObjectOnly extends true ? T
-    : K extends (typeof concreteKinds)[number] ? never
-    : T extends { readonly kind: "external"; readonly name: "Function"; readonly args: readonly [] } ? never
-    : T
-  : never
-
-type CheckDescriptor<T, ObjectOnly extends boolean = false> = [Uninspectable<T, ObjectOnly>] extends [never] ? []
-  : ["this guard needs concrete subject type metadata", Uninspectable<T, ObjectOnly>]
+type CheckDescriptor<T, ObjectOnly extends boolean = false> = [UnsupportedGuard<Capability<T>, ObjectOnly>] extends [never] ? []
+  : ["this guard needs concrete subject type metadata", UnsupportedGuard<Capability<T>, ObjectOnly>]
 
 type UnsupportedTypeof<A> =
     A extends string | number | boolean | bigint | symbol | null | undefined | object ?
@@ -544,8 +531,7 @@ const object = Expr.external(
 )
 
 /** Tests an own property, including a key supplied by stage 2. */
-export const hasOwn = (subject: Handle<Expr.Expr<object>>, key: Expr.In<PropertyKey>): AuthorExpr<boolean, typeof Type.Boolean> =>
-  object.hasOwn(subject, key)
+export const hasOwn = (subject: Handle<Expr.Expr<object>>, key: Expr.In<PropertyKey>): AuthorExpr<boolean, "scalar"> => object.hasOwn(subject, key)
 
 type Present<A, K extends string> =
     A extends any ?

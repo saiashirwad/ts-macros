@@ -1,4 +1,5 @@
 import type { Block } from "./block.ts"
+import type { Capability, Descriptor } from "./capability.ts"
 import {
   type AnyExpr,
   type AnyParams,
@@ -29,8 +30,6 @@ export interface BindingDeclaration extends ValueBinding {
   readonly type?: Type.Type<any> | undefined
 }
 
-type Mutability<Kind extends BindingKind> = Kind extends "let" ? true : false
-
 // These nodes retain their descriptor when used as initializers. A fresh ref
 // can widen an entire object or array, including its literal fields.
 type InferredMetadata<E, Kind extends BindingKind> =
@@ -50,18 +49,18 @@ type InferredMetadata<E, Kind extends BindingKind> =
     : Type.Type<any>
   : Metadata
 
-export class BindingBuilder<A = unknown, Kind extends BindingKind = "let", Fresh extends boolean = false, T extends Metadata = Metadata> {
-  readonly declaration: BindingDeclaration & { readonly type: T }
+export class BindingBuilder<A = unknown, Tags = "let"> {
+  readonly declaration: BindingDeclaration & { readonly type: Descriptor<A, Tags> }
 
-  constructor(declaration: BindingDeclaration & { readonly type: T }) {
+  constructor(declaration: BindingDeclaration & { readonly type: Descriptor<A, Tags> }) {
     this.declaration = declaration
   }
 
-  *[Symbol.iterator](): Generator<BindingDeclaration, Ref<A, Mutability<Kind>, Fresh, [], T>, unknown> {
+  *[Symbol.iterator](): Generator<BindingDeclaration, Ref<A, Tags>, unknown> {
     const { annotation, expr, id, nameHint, kind, type } = this.declaration
     yield makeStatement(this.declaration)
     const fresh = kind === "const-declaration" && annotation === undefined && expr !== undefined && isFresh(expr)
-    return ref<A, Mutability<Kind>, Fresh, T>(id, nameHint, type, (kind === "let-declaration") as Mutability<Kind>, fresh as Fresh)
+    return ref(id, nameHint, type, kind === "let-declaration", fresh) as unknown as Ref<A, Tags>
   }
 }
 
@@ -75,7 +74,7 @@ const declare = (
   nameHint: string,
   expr: Expr<any> | undefined,
   annotation: Type.Type<any> | undefined,
-): BindingBuilder<any, any, any> => {
+): BindingBuilder<any, BindingKind> => {
   if (annotation === undefined && expr?.kind === "array" && (expr as ArrayExpr<any>).elements.length === 0) {
     throw new Error("an empty-array initializer needs an annotation")
   }
@@ -89,42 +88,47 @@ const declare = (
   })
 }
 
-function let_<T extends Type.Type<any>>(name: string, annotation: T): BindingBuilder<Type.TypeDenotes<T>, "let", false, T>
-function let_<N extends NonArrayExpr>(name: string, init: Handle<N>): BindingBuilder<WidenFresh<N>, "let", false, InferredMetadata<N, "let">>
+function let_<T extends Type.Type<any>>(name: string, annotation: T): BindingBuilder<Type.TypeDenotes<T>, "let" | Capability<T>>
+function let_<N extends NonArrayExpr>(name: string, init: Handle<N>): BindingBuilder<WidenFresh<N>, "let" | Capability<InferredMetadata<N, "let">>>
 function let_<const E>(
   name: string,
   init: E,
   ..._check: [...CheckLiftable<E>, ...CheckUnannotated<Lift<E>>]
-): BindingBuilder<WidenFresh<Lift<E>>, "let", false, InferredMetadata<Lift<E>, "let">>
+): BindingBuilder<WidenFresh<Lift<E>>, "let" | Capability<InferredMetadata<Lift<E>, "let">>>
 function let_<T extends Type.Type<any>, const E>(
   name: string,
   init: E,
   annotation: T,
   ..._check: [...CheckLiftable<E>, ...CheckInit<Type.TypeDenotes<T>, ContextualValue<Lift<E>>>]
-): BindingBuilder<Type.TypeDenotes<T>, "let", false, T>
-function let_(name: string, initOrAnnotation: unknown, annotation?: unknown): BindingBuilder<any, "let", false> {
+): BindingBuilder<Type.TypeDenotes<T>, "let" | Capability<T>>
+function let_(name: string, initOrAnnotation: unknown, annotation?: unknown): Iterable<BindingDeclaration> {
   if (annotation === undefined && isType(initOrAnnotation)) return declare("let-declaration", name, undefined, initOrAnnotation)
   const expr = liftNode(initOrAnnotation)
   const note = annotation as Type.Type<any> | undefined
   return declare("let-declaration", name, expr, note)
 }
 
+type ConstTags<E, T = InferredMetadata<E, "const">> =
+    IsFresh<E> extends true ? "fresh" | (undefined extends T ? "opaque" : Exclude<Capability<T>, "literal">)
+  : undefined extends T ? "const"
+  : Capability<T>
+
 function const_<N extends NonArrayExpr>(
   name: string,
   init: Handle<N>,
-): BindingBuilder<ConstType<N>, "const", IsFresh<N>, InferredMetadata<N, "const">>
+): BindingBuilder<ConstType<N>, ConstTags<N>>
 function const_<const E>(
   name: string,
   init: E,
   ..._check: [...CheckLiftable<E>, ...CheckUnannotated<Lift<E>>]
-): BindingBuilder<ConstType<Lift<E>>, "const", IsFresh<Lift<E>>, InferredMetadata<Lift<E>, "const">>
+): BindingBuilder<ConstType<Lift<E>>, ConstTags<Lift<E>>>
 function const_<T extends Type.Type<any>, const E>(
   name: string,
   init: E,
   annotation: T,
   ..._check: [...CheckLiftable<E>, ...CheckInit<Type.TypeDenotes<T>, ContextualValue<Lift<E>>>]
-): BindingBuilder<Type.TypeDenotes<T>, "const", false, T>
-function const_(name: string, init: unknown, annotation?: unknown): BindingBuilder<any, "const", any> {
+): BindingBuilder<Type.TypeDenotes<T>, Capability<T>>
+function const_(name: string, init: unknown, annotation?: unknown): Iterable<BindingDeclaration> {
   return declare("const-declaration", name, liftNode(init), annotation as Type.Type<any> | undefined)
 }
 

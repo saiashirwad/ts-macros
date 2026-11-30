@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 
 import type * as $ from "ts-macros"
 import { emitTs } from "ts-macros/emit"
-import { nodeOf } from "ts-macros/ir"
+import { type Handle, nodeOf, type Ref } from "ts-macros/ir"
 import { type Block, block } from "../src/block.ts"
 import { makeStatement } from "../src/node.ts"
 import type { Program } from "../src/program.ts"
@@ -22,8 +22,8 @@ type Mismatch<Expected, Actual> = ["expected", Expected, "but the reference deno
 
 export interface TypeChecks<E extends $.Expr<any>> {
   is<A>(..._check: Equivalent<$.Denotes<E>, A> extends true ? [] : [Mismatch<A, $.Denotes<E>>]): TypeChecks<E>
-  isMutable(..._check: E extends $.Ref<any, true, any> ? [] : ["expected an assignable binding"]): TypeChecks<E>
-  isReadonly(..._check: E extends $.Ref<any, false, any> ? [] : ["expected a binding that rejects assignment"]): TypeChecks<E>
+  isMutable(..._check: E extends Handle<Ref<any, true, any>> ? [] : ["expected an assignable binding"]): TypeChecks<E>
+  isReadonly(..._check: E extends Handle<Ref<any, false, any>> ? [] : ["expected a binding that rejects assignment"]): TypeChecks<E>
 }
 
 export const typeOf = <E extends $.Expr<any>>(_expr: E): TypeChecks<E> => {
@@ -69,7 +69,7 @@ export const emittedSource = (program: Program<unknown>): string => emitTs({ ...
 const TSC = join(process.cwd(), "node_modules", ".bin", "tsc")
 
 export interface ExactCase {
-  readonly program: Program<$.Ref<any, any, any>>
+  readonly program: Program<Handle<Ref<any, any, any, any>>>
   readonly expression?: $.Expr<any>
   readonly ambient?: string
   readonly diagnostics?: readonly [number, ...number[]]

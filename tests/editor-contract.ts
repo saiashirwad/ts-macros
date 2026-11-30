@@ -21,7 +21,17 @@ export const editorProgram = $.build(function*() {
     body: ({ value }) => value,
   })
   const same = yield* $.const("same", $.instantiate(identity, $.Number)(7))
-  return { savedId, savedTree, fresh, status, row, children, uppercase, result, same }
+  const Result = yield* $.type("Result", {
+    params: [$.TypeParam("T"), $.TypeParam("E")],
+    body: ({ T, E }) => $.Union($.Object({ ok: $.Literal(true), value: T }), $.Object({ ok: $.Literal(false), error: E })),
+  })
+  const parse = yield* $.fn("parse", {
+    params: [$.param("raw", $.String)],
+    returns: Result($.String, $.Number),
+    body: ({ raw }) => ({ ok: true, value: raw }),
+  })
+  const outcome = yield* $.const("outcome", parse("hello"))
+  return { savedId, savedTree, fresh, status, row, children, uppercase, result, same, outcome }
 })
 
 export type RowValue = $.Denotes<typeof editorProgram.result.row>

@@ -9,8 +9,8 @@ export const emptyArray = $.array()
 type Tree = { value: number; children: Tree[] }
 const tree: Tree = { value: 1, children: [] }
 
-const guarded = <A, Out>(type: $.Type<A>, guard: (input: $.Expr<A, $.Type<A>>) => $.Guard<Out>, ambient: string = "") => {
-  let expression: $.Ref<Out, false> | undefined
+const guarded = <A, Out>(type: $.Type<A>, guard: (input: $.Expr<A, "described">) => $.Guard<Out>, ambient: string = "") => {
+  let expression: $.Ref<Out> | undefined
   const program = $.build(function*() {
     const input = yield* $.let("input", $.external<() => never>("fail")(), type)
     const fn = yield* $.fn("guarded", {
@@ -36,11 +36,11 @@ const rowPredicate = "declare function isRow(value: unknown): value is { x: numb
 
 const rejected = <A, Negative>(
   type: $.Type<A>,
-  guard: (input: $.Expr<A, $.Type<A>>) => $.Guard<any> & { readonly complement: $.Type<Negative>; readonly complementCheck?: readonly [] },
+  guard: (input: $.Expr<A, "described">) => $.Guard<any> & { readonly complement: $.Type<Negative>; readonly complementCheck?: readonly [] },
   ambient: string = "",
   native: boolean = true,
 ) => {
-  let expression: $.Ref<Negative, false> | undefined
+  let expression: $.Ref<Negative> | undefined
   const program = $.build(function*() {
     const input = yield* $.let("input", $.external<() => never>("fail")(), type)
     const value = guard(input)

@@ -137,6 +137,7 @@ test("another package can emit declarations for exported authoring fragments usi
         "import * as $ from \"ts-macros\"",
         "export const saved = $.const(\"saved\", { text: \"hello\", other: $.undefined })",
         "export const row = $.external(\"row\", $.Object({ label: $.String, pair: $.Tuple($.Number, $.String) }))",
+        "export const savedRow = $.const(\"savedRow\", row)",
         "type Tree = { child: Tree; value: number }",
         "export const child = $.external<Tree>(\"tree\").child",
         "export const opaque = $.external<unknown>(\"opaque\")",
@@ -152,6 +153,8 @@ test("another package can emit declarations for exported authoring fragments usi
         "export const boxBuilder = $.type(\"Box\", { params: [$.TypeParam(\"T\")], body: ({ T }) => $.Object({ value: T }) })",
         "export const Box = $.build(function*() { return yield* boxBuilder }).result",
         "export const boxed = Box($.String)",
+        "const identity = $.arrow({ typeParams: [$.TypeParam(\"T\")], params: ({ T }) => [$.param(\"value\", T)], returns: ({ T }) => T, body: ({ value }) => value })",
+        "export const specialized = $.instantiate(identity, $.String)",
       ].join("\n"),
     )
     const result = spawnSync(process.execPath, [

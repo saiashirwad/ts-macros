@@ -1,9 +1,11 @@
+import type { Capability, Descriptor } from "./capability.ts"
 import type {
   CallArguments,
   CallExpr,
   CallMetadata,
   Denotes as NodeDenotes,
   Expr as ExprNode,
+  ExternalExpr,
   GenericSignature,
   Index,
   Indexed,
@@ -12,12 +14,13 @@ import type {
   LiteralExpr,
   Metadata,
   Projected,
+  Prop,
   PropMetadata,
   PropWriteType,
   Ref as RefNode,
 } from "./expr.ts"
 import { makeNode } from "./node.ts"
-import { type AnyTypeParams, Literal } from "./types/index.ts"
+import { Literal } from "./types/index.ts"
 import { type DeclaredKeys, type PropResult, typed } from "./typing.ts"
 
 const NODE = Symbol("ts-macros.expression")
@@ -51,7 +54,7 @@ type IntegerKey<K extends string | number> =
 
 type Position<A, T extends Metadata, K extends keyof A & (string | number), I extends number> = [A] extends [readonly unknown[]]
   ? Indexed<A, T, I, Literal<I>>
-  : Expression<Index<PropResult<A, K>, PropWriteType<A, K>, PropMetadata<T, `${K}`>>>
+  : Projection<PropResult<A, K>, PropWriteType<A, K>, PropMetadata<T, A, K>, "index">
 
 type Member<A, T extends Metadata, K extends keyof A & (string | number)> =
     K extends number | `${number}` ?
@@ -68,7 +71,7 @@ type Members<A, T extends Metadata> =
   }
 
 type Callable<A, T extends Metadata> = [A] extends [(...args: infer P) => infer R]
-  ? <const Args extends readonly unknown[] = []>(...args: CallArguments<P, Args>) => Expression<CallExpr<ExprNode[], R, CallMetadata<T>>>
+  ? <const Args extends readonly unknown[] = []>(...args: CallArguments<P, Args>) => Expr<R, "call" | Capability<CallMetadata<T>>>
   : unknown
 
 // TypeScript implicitly offers Object.prototype on every object-shaped handle.
@@ -92,18 +95,49 @@ type Operations<A, T extends Metadata> =
   : [A] extends [GenericSignature] ? NoMembers
   : Members<A, T> & Callable<A, T>
 
+type WriteValue<A, Tags> =
+    "readonly" extends Tags ? never
+  : "defined" extends Tags ? Exclude<A, undefined>
+  : [Extract<Tags, ["write", unknown]>] extends [never] ? A
+  : Extract<Tags, ["write", unknown]>[1]
+
+type ExpressionNode<A, Tags, T extends Metadata = Descriptor<A, Tags>> =
+    "call" extends Tags ? CallExpr<ExprNode[], A, T>
+  : "external" extends Tags ? ExternalExpr<A, T>
+  : "index" extends Tags ? Index<A, WriteValue<A, Tags>, T>
+  : "writable" extends Tags ? Prop<A, WriteValue<A, Tags>, T>
+  : "readonly" extends Tags ? Prop<A, never, T>
+  : ExprNode<A, T>
+
 /** An authoring expression denoting A. Its string properties belong to stage 2. */
-export type Expr<A = unknown, T extends Metadata = Metadata> = Handle<ExprNode<A, T>> & NoInfer<Operations<A, T>>
+export type Expr<A = unknown, Tags = never> = Handle<ExpressionNode<A, Tags>> & NoInfer<Operations<A, Descriptor<A, Tags>>>
 
 export type Expression<N extends ExprNode> = Handle<N> & NoInfer<Operations<NodeDenotes<N>, N["type"]>>
 
-export type Ref<
-  A = unknown,
-  Mutable extends boolean = boolean,
-  Fresh extends boolean = false,
-  Params extends AnyTypeParams = [],
-  T extends Metadata = Metadata,
-> = Handle<RefNode<A, Mutable, Fresh, Params, T>> & NoInfer<Operations<A, T>>
+type WriteTags<A, W> =
+    [W] extends [never] ? "readonly"
+  : [A] extends [W] ? "writable"
+  : [Exclude<A, undefined>] extends [W] ? "writable" | "defined"
+  : "writable" | ["write", W]
+
+export type Projection<A, W, T, Kind extends "prop" | "index" = "prop"> = WriteTags<A, W> extends infer Write
+  ? Expr<A, Write | Exclude<Kind, "prop"> | Capability<T>>
+  : never
+
+type RefParams<A> = [A] extends [GenericSignature<any, any, infer Params>] ? Params : []
+
+/** A stage-2 binding. Only a generic function binding has type parameters. */
+export type Ref<A = unknown, Tags = "const"> =
+  & Handle<
+    RefNode<
+      A,
+      "let" extends Tags ? true : false,
+      "fresh" extends Tags ? true : false,
+      "generic" extends Tags ? RefParams<A> : [],
+      Descriptor<A, Tags>
+    >
+  >
+  & NoInfer<Operations<A, Descriptor<A, Tags>>>
 
 const inspect = Symbol.for("nodejs.util.inspect.custom")
 

@@ -221,6 +221,12 @@ const validate = (probe: Probe, observation: Observation) => {
     else assert.ok(text.includes(expected), `${probe.id} missing ${expected}\n${text}`)
   }
   if (probe.method === "hover") {
+    for (const part of probe.once ?? []) assert.equal(text.split(part).length, 2, `${probe.id} must show ${part} once\n${text}`)
+    assert.doesNotMatch(
+      text,
+      /\b(?:TypeRef|Primitive|ObjectExprFields|LiteralExpr|CallExpr|Projected|Expression|Metadata)\b|false, false/,
+      `${probe.id} exposes the IR\n${text}`,
+    )
     assert.ok(text.length <= probe.maxLength, `${probe.id} hover exceeds ${probe.maxLength} characters`)
     assert.doesNotMatch(
       text,
@@ -274,8 +280,8 @@ try {
   assert.ok(treeObservation && "text" in treeObservation, "saved-tree hover observation missing")
   for (
     const text of [
-      "const savedTree: Ref<any, false, false, []>",
-      "const savedTree: Ref<never, false, false, []>",
+      "const savedTree: Ref<any>",
+      "const savedTree: Ref<never>",
       `${treeObservation.text}\n... 3 more`,
       `${treeObservation.text}${" ".repeat(1201)}`,
     ]
