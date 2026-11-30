@@ -1,0 +1,683 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" width="720" height="340" role="img" aria-labelledby="t d" font-family="'JetBrains Mono'" font-weight="400">
+  <title id="t">ts-macros: typed staged metaprogramming in TypeScript</title>
+  <desc id="d">Six short chapters showing ts-macros: stage 1 checking stage 2 before emit, stage-1 loops unrolling into hygienic code, stage-2 conditional and mapped type reduction, guard narrowing with concise hovers, and plain IR feeding emitters and policy interpreters.</desc>
+  <style><![CDATA[
+svg{--background:#0E1014;--surface:#181C23;--ink:#ECEAE4;--muted:#9E9B92;--border:#767A85;--teal:#52D1C2;--error:#FF7B6B;--amber:#F0B452;--staged-keyword:#C59BE0;--staged-plain:#D7D9DF;--staged-punctuation:#A8ACB5;--staged-function:#84B2E6;--staged-string:#B8D06B;--staged-variable:#E57E7E;--staged-number:#E89B63;--staged-type:#F0C975;--staged-constant:#E89B63}
+@media (prefers-color-scheme:light){svg{--background:#FAF9F5;--surface:#F1EFE8;--ink:#16150F;--muted:#57544C;--border:#8D897E;--teal:#096960;--error:#C83E2B;--amber:#965304;--staged-keyword:#7E3FA0;--staged-plain:#24231F;--staged-punctuation:#5A5750;--staged-function:#25589E;--staged-string:#4B6400;--staged-variable:#B52828;--staged-number:#9C4B06;--staged-type:#765B00;--staged-constant:#9C4B06}}
+
+@font-face{font-family:'JetBrains Mono';src:url(data:font/ttf;base64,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) format('truetype');font-weight:500;font-style:normal}
+@font-face{font-family:'JetBrains Mono';src:url(data:font/ttf;base64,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) format('truetype');font-weight:400;font-style:normal}
+@font-face{font-family:'Source Serif 4';src:url(data:font/ttf;base64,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) format('truetype');font-weight:400;font-style:normal}
+.a{animation-duration:39.95s;animation-iteration-count:infinite;animation-fill-mode:both;animation-timing-function:cubic-bezier(.23,1,.32,1);animation-delay:var(--t0,0s)}
+.fb{transform-box:fill-box;transform-origin:center}
+@keyframes k1{0%,1.627%,8.135%,11.264%{fill:var(--muted)}2.253%,7.509%{fill:var(--error)}12.14%,100%{fill:var(--teal)}}
+.m1{animation-name:k1}
+@keyframes k2{0%,11.264%{opacity:1}12.265%,100%{opacity:0}}
+.m2{animation-name:k2;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k3{0%,11.264%{opacity:0}12.265%,100%{opacity:1}}
+.m3{animation-name:k3;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k4{0%,11.139%{translate:0 0;opacity:1}12.516%,100%{translate:0 -5px;opacity:0}}
+.m4{animation-name:k4;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k5{0%,11.139%{translate:0 5px;opacity:0}12.516%,100%{translate:0 0;opacity:1}}
+.m5{animation-name:k5;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k6{0%,11.139%{fill:var(--staged-string);translate:252px 0}12.516%,100%{fill:var(--staged-function);translate:81px 0}}
+.m6{animation-name:k6;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k7{0%,11.139%{translate:162px 23.25px}12.516%,100%{translate:135px 0}}
+.m7{animation-name:k7;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k8{0%,11.139%{fill:var(--staged-string);translate:180px 23.25px}12.516%,100%{fill:var(--staged-plain);translate:144px 0}}
+.m8{animation-name:k8;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k9{0%,11.139%{translate:54px 46.5px}12.516%,100%{translate:153px 0}}
+.m9{animation-name:k9;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k10{0%,11.139%{translate:126px 46.5px}12.516%,100%{translate:225px 0}}
+.m10{animation-name:k10;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k11{0%,11.139%{translate:333px 0}12.516%,100%{translate:243px 0}}
+.m11{animation-name:k11;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k12{0%,11.139%{translate:225px 46.5px}12.516%,100%{translate:81px 23.25px}}
+.m12{animation-name:k12;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k13{0%,11.139%{fill:var(--staged-keyword);translate:180px 0}12.516%,100%{fill:var(--staged-punctuation);translate:99px 23.25px}}
+.m13{animation-name:k13;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k14{0%,11.139%{translate:252px 46.5px}12.516%,100%{translate:117px 23.25px}}
+.m14{animation-name:k14;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k15{0%,11.139%{translate:0 69.75px}12.516%,100%{translate:0 46.5px}}
+.m15{animation-name:k15;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k16{0%,11.139%{fill:var(--staged-function);translate:81px 116.25px}12.516%,100%{fill:var(--staged-keyword);translate:0 69.75px}}
+.m16{animation-name:k16;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k17{0%,11.139%{fill:var(--staged-string);translate:144px 116.25px}12.516%,100%{fill:var(--staged-plain);translate:54px 69.75px}}
+.m17{animation-name:k17;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k18{0%,11.139%{translate:117px 0}12.516%,100%{translate:117px 69.75px}}
+.m18{animation-name:k18;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k19{0%,11.139%{translate:225px 116.25px}12.516%,100%{translate:135px 69.75px}}
+.m19{animation-name:k19;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k20{0%,11.139%{translate:279px 116.25px}12.516%,100%{translate:189px 69.75px}}
+.m20{animation-name:k20;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k21{0%,7.635%{translate:0 0;opacity:1}8.636%,100%{translate:0 -5px;opacity:0}}
+.m21{animation-name:k21;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k22{0%,7.635%{fill:var(--staged-string)}8.636%,100%{fill:var(--staged-number)}}
+@keyframes k23{0%,7.635%{translate:297px 116.25px}8.636%,11.139%{translate:288px 116.25px}12.516%,100%{translate:198px 69.75px}}
+.m22{animation-name:k22,k23;animation-timing-function:cubic-bezier(.77,0,.175,1),cubic-bezier(.77,0,.175,1)}
+@keyframes k24{0%,7.635%{translate:324px 116.25px}8.636%,11.139%{translate:306px 116.25px}12.516%,100%{translate:216px 69.75px}}
+.m23{animation-name:k24;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k25{0%,7.635%{translate:333px 116.25px}8.636%,100%{translate:315px 116.25px}}
+.m24{animation-name:k25;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k26{0%,1.627%{stroke-dashoffset:1;visibility:hidden}2.503%,100%{stroke-dashoffset:0;visibility:visible}}
+@keyframes k27{0%,1.627%,7.509%,100%{opacity:0}2.003%{opacity:1}6.884%{opacity:1;animation-timing-function:cubic-bezier(.55,.06,.68,.19)}}
+.m25{animation-name:k26,k27}
+@keyframes k28{0%,1.877%{translate:0 5px}2.628%,100%{translate:0 0}}
+@keyframes k29{0%,1.877%,7.509%,100%{opacity:0}2.628%{opacity:1}6.884%{opacity:1;animation-timing-function:cubic-bezier(.55,.06,.68,.19)}}
+.m26{animation-name:k28,k29}
+@keyframes k30{0%,19.524%,100%{opacity:0}1.126%,18.398%{opacity:1}}
+.m27{animation-name:k30;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k31{0%,21.151%{opacity:1}21.777%,100%{opacity:0}}
+.m28{animation-name:k31}
+@keyframes k32{0%,21.151%,24.03%,100%{opacity:0}21.777%,23.404%{opacity:1}}
+.m29{animation-name:k32}
+@keyframes k33{0%,23.404%,26.283%,100%{opacity:0}24.03%,25.657%{opacity:1}}
+.m30{animation-name:k33}
+@keyframes k34{0%,25.657%{opacity:0}26.283%,100%{opacity:1}}
+.m31{animation-name:k34}
+@keyframes k35{0%,25.657%{translate:652px 70.08px}26.283%,100%{translate:659.2px 70.08px}}
+.m32{animation-name:k35}
+@keyframes k36{0%,21.151%{opacity:0}22.028%,100%{opacity:1}}
+.m33{animation-name:k36}
+@keyframes k37{0%,23.404%{opacity:0}24.28%,100%{opacity:1}}
+.m34{animation-name:k37}
+@keyframes k38{0%,25.657%{opacity:0}26.533%,100%{opacity:1}}
+.m35{animation-name:k38}
+@keyframes k39{0%,21.151%{translate:113.1px 0}22.028%,23.404%{translate:147.9px 0}24.28%,25.657%{translate:182.7px 0}26.533%,100%{translate:217.5px 0}}
+.m36{animation-name:k39}
+@keyframes k40{0%,28.035%{opacity:1}28.786%,100%{opacity:0}}
+.m37{animation-name:k40;animation-timing-function:cubic-bezier(.55,.06,.68,.19)}
+@keyframes k41{0%,29.036%{translate:0 8px;opacity:0}30.038%,100%{translate:0 0;opacity:1}}
+.m38{animation-name:k41}
+@keyframes k42{0%,29.537%{translate:0 6px;opacity:0}30.413%,100%{translate:0 0;opacity:1}}
+.m39{animation-name:k42}
+@keyframes k43{0%,18.398%,36.921%,100%{opacity:0}19.524%,35.795%{opacity:1}}
+.m40{animation-name:k43;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k44{0%,41.051%{opacity:1}41.927%,100%{opacity:0}}
+.m41{animation-name:k44;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k45{0%,41.051%,48.185%,100%{opacity:0}41.927%,47.309%{opacity:1}}
+.m42{animation-name:k45;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k46{0%,47.309%{opacity:0}48.185%,100%{opacity:1}}
+.m43{animation-name:k46;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k47{0%,41.051%{translate:614.8px 182.41px}41.927%,47.309%{translate:525.1px 182.41px}48.185%,100%{translate:573.4px 182.41px}}
+.m44{animation-name:k47;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k48{0%,41.051%{translate:0 0;opacity:1}42.253%,100%{translate:0 -5px;opacity:0}}
+.m45{animation-name:k48;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k49{0%,47.309%{translate:0 0;opacity:1}48.686%,100%{translate:0 -5px;opacity:0}}
+.m46{animation-name:k49;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k50{0%,41.051%{translate:117px 0}42.253%,100%{translate:0 0}}
+.m47{animation-name:k50;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k51{0%,41.051%{translate:163.8px 0}42.253%,100%{translate:46.8px 0}}
+.m48{animation-name:k51;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k52{0%,41.051%{translate:171.6px 0}42.253%,100%{translate:54.6px 0}}
+.m49{animation-name:k52;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k53{0%,41.051%{translate:210.6px 0}42.253%,100%{translate:93.6px 0}}
+.m50{animation-name:k53;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k54{0%,41.051%{translate:0 5px;opacity:0}42.253%,100%{translate:0 0;opacity:1}}
+.m51{animation-name:k54;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k55{0%,47.309%{translate:101.4px 0}48.686%,100%{translate:0 0}}
+.m52{animation-name:k55;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k56{0%,47.309%{translate:0 5px;opacity:0}48.686%,100%{translate:0 0;opacity:1}}
+.m53{animation-name:k56;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k57{0%,47.309%{translate:117px 0}48.686%,100%{translate:163.8px 0}}
+.m54{animation-name:k57;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k58{0%,47.309%{translate:187.2px 0}48.686%,100%{translate:234px 0}}
+.m55{animation-name:k58;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k59{0%,47.309%{translate:202.8px 0}48.686%,100%{translate:249.6px 0}}
+.m56{animation-name:k59;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k60{0%,47.309%{translate:218.4px 0}48.686%,100%{translate:304.2px 0}}
+.m57{animation-name:k60;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k61{0%,47.309%{translate:273px 0}48.686%,100%{translate:358.8px 0}}
+.m58{animation-name:k61;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k62{0%,41.051%{translate:257.4px 0}42.253%,100%{translate:280.8px 0}}
+.m59{animation-name:k62;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k63{0%,41.051%{translate:265.2px 0}42.253%,100%{translate:288.6px 0}}
+.m60{animation-name:k63;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k64{0%,41.051%{translate:280.8px 0}42.253%,47.309%{translate:304.2px 0}48.686%,100%{translate:187.2px 20.15px}}
+.m61{animation-name:k64;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k65{0%,41.051%{translate:0 5px}42.253%,47.309%{translate:0 0}48.686%,100%{translate:0 -5px}}
+@keyframes k66{0%,41.051%,48.686%,100%{opacity:0}42.253%,47.309%{opacity:1}}
+.m62{animation-name:k65,k66;animation-timing-function:cubic-bezier(.77,0,.175,1),cubic-bezier(.77,0,.175,1)}
+@keyframes k67{0%,35.795%,57.322%,100%{opacity:0}36.921%,56.195%{opacity:1}}
+.m63{animation-name:k67;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k68{0%,66.208%{translate:0 0;opacity:1}67.584%,100%{translate:0 -5px;opacity:0}}
+.m64{animation-name:k68;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k69{0%,66.208%{fill:var(--staged-function);translate:72.9px 0}67.584%,100%{fill:var(--staged-keyword);translate:0 0}}
+.m65{animation-name:k69;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k70{0%,66.208%{translate:89.1px 0}67.584%,100%{translate:24.3px 0}}
+.m66{animation-name:k70;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k71{0%,66.208%{translate:0 5px;opacity:0}67.584%,100%{translate:0 0;opacity:1}}
+.m67{animation-name:k71;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k72{0%,66.208%{translate:186.3px 0}67.584%,100%{translate:89.1px 0}}
+.m68{animation-name:k72;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k73{0%,66.208%{translate:243px 0}67.584%,100%{translate:170.1px 0}}
+.m69{animation-name:k73;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k74{0%,66.208%{translate:251.1px 0}67.584%,100%{translate:178.2px 0}}
+.m70{animation-name:k74;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k75{0%,66.208%{translate:299.7px 0}67.584%,100%{translate:226.8px 0}}
+.m71{animation-name:k75;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k76{0%,66.208%{translate:307.8px 0}67.584%,100%{translate:234.9px 0}}
+.m72{animation-name:k76;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k77{0%,66.208%{translate:461.7px 0}67.584%,100%{translate:251.1px 0}}
+.m73{animation-name:k77;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k78{0%,66.208%{translate:413.1px 0}67.584%,100%{translate:64.8px 20.925px}}
+.m74{animation-name:k78;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k79{0%,66.208%{translate:129.6px 20.925px}67.584%,100%{translate:170.1px 20.925px}}
+.m75{animation-name:k79;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k80{0%,66.208%{fill:var(--staged-function);translate:218.7px 20.925px}67.584%,100%{fill:var(--staged-keyword);translate:16.2px 41.85px}}
+.m76{animation-name:k80;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k81{0%,66.208%{fill:var(--staged-string);translate:275.4px 20.925px}67.584%,100%{fill:var(--staged-plain);translate:64.8px 41.85px}}
+.m77{animation-name:k81;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k82{0%,66.208%{translate:356.4px 20.925px}67.584%,100%{translate:145.8px 41.85px}}
+.m78{animation-name:k82;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k83{0%,66.208%{translate:388.8px 20.925px}67.584%,100%{translate:178.2px 41.85px}}
+.m79{animation-name:k83;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k84{0%,66.208%{translate:396.9px 20.925px}67.584%,100%{translate:186.3px 41.85px}}
+.m80{animation-name:k84;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k85{0%,66.208%{translate:429.3px 20.925px}67.584%,100%{translate:218.7px 41.85px}}
+.m81{animation-name:k85;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k86{0%,66.208%{translate:437.4px 20.925px}67.584%,100%{translate:226.8px 41.85px}}
+.m82{animation-name:k86;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k87{0%,66.208%{fill:var(--staged-function);translate:89.1px 41.85px}67.584%,100%{fill:var(--staged-keyword);translate:16.2px 62.775px}}
+.m83{animation-name:k87;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k88{0%,66.208%{translate:105.3px 41.85px}67.584%,100%{translate:40.5px 62.775px}}
+.m84{animation-name:k88;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k89{0%,66.208%{translate:162px 41.85px}67.584%,100%{translate:48.6px 62.775px}}
+.m85{animation-name:k89;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k90{0%,66.208%{translate:234.9px 41.85px}67.584%,100%{translate:145.8px 62.775px}}
+.m86{animation-name:k90;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k91{0%,66.208%{translate:243px 41.85px}67.584%,100%{translate:153.9px 62.775px}}
+.m87{animation-name:k91;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k92{0%,66.208%{translate:251.1px 41.85px}67.584%,100%{translate:162px 62.775px}}
+.m88{animation-name:k92;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k93{0%,66.208%{translate:372.6px 41.85px}67.584%,100%{translate:178.2px 62.775px}}
+.m89{animation-name:k93;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k94{0%,66.208%{fill:var(--staged-function);translate:105.3px 62.775px}67.584%,100%{fill:var(--staged-keyword);translate:32.4px 83.7px}}
+.m90{animation-name:k94;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k95{0%,66.208%{translate:234.9px 62.775px}67.584%,100%{translate:89.1px 83.7px}}
+.m91{animation-name:k95;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k96{0%,66.208%{translate:251.1px 62.775px}67.584%,100%{translate:105.3px 83.7px}}
+.m92{animation-name:k96;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k97{0%,66.208%{translate:267.3px 62.775px}67.584%,100%{translate:121.5px 83.7px}}
+.m93{animation-name:k97;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k98{0%,66.208%{translate:283.5px 62.775px}67.584%,100%{translate:137.7px 83.7px}}
+.m94{animation-name:k98;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k99{0%,66.208%{translate:315.9px 62.775px}67.584%,100%{translate:170.1px 83.7px}}
+.m95{animation-name:k99;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k100{0%,66.208%{translate:332.1px 62.775px}67.584%,100%{translate:186.3px 83.7px}}
+.m96{animation-name:k100;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k101{0%,66.208%{translate:372.6px 62.775px}67.584%,100%{translate:226.8px 83.7px}}
+.m97{animation-name:k101;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k102{0%,66.208%{translate:388.8px 62.775px}67.584%,100%{translate:243px 83.7px}}
+.m98{animation-name:k102;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k103{0%,66.208%{translate:453.6px 62.775px}67.584%,100%{translate:307.8px 83.7px}}
+.m99{animation-name:k103;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k104{0%,66.208%{translate:16.2px 83.7px}67.584%,100%{translate:16.2px 104.625px}}
+.m100{animation-name:k104;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k105{0%,66.208%{translate:0 104.625px}67.584%,100%{translate:0 125.55px}}
+.m101{animation-name:k105;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k106{0%,58.073%{translate:0 5px}58.824%,100%{translate:0 0}}
+@keyframes k107{0%,58.073%,65.707%,100%{opacity:0}58.824%{opacity:1}65.081%{opacity:1;animation-timing-function:cubic-bezier(.55,.06,.68,.19)}}
+.m102{animation-name:k106,k107}
+@keyframes k108{0%,60.2%,65.707%,100%{opacity:0}60.826%{opacity:1}65.081%{opacity:1;animation-timing-function:cubic-bezier(.55,.06,.68,.19)}}
+.m103{animation-name:k108}
+@keyframes k109{0%,56.195%,74.718%,100%{opacity:0}57.322%,73.592%{opacity:1}}
+.m104{animation-name:k109;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k110{0%,74.718%{translate:0 6px;opacity:0}75.469%,100%{translate:0 0;opacity:1}}
+.m105{animation-name:k110}
+@keyframes k111{0%,74.718%{stroke-dashoffset:1;visibility:hidden}74.82%{stroke-dashoffset:0.598;visibility:visible;animation-timing-function:cubic-bezier(.333,.453,.667,.782)}74.962%{stroke-dashoffset:0.236;visibility:visible;animation-timing-function:cubic-bezier(.333,.614,.667,.848)}75.165%{stroke-dashoffset:0.053;visibility:visible;animation-timing-function:cubic-bezier(.333,.797,.667,.917)}75.449%{stroke-dashoffset:0.003;visibility:visible;animation-timing-function:linear}75.469%{stroke-dashoffset:0.003;visibility:visible;animation-timing-function:cubic-bezier(.293,1,.624,1)}75.72%,100%{stroke-dashoffset:0;visibility:visible}}
+@keyframes k112{0%,74.718%{rotate:1.532deg}74.759%{rotate:1.407deg;animation-timing-function:linear}74.779%{rotate:0.812deg;animation-timing-function:cubic-bezier(.333,.922,.667,.957)}75.145%{rotate:-2.916deg;animation-timing-function:cubic-bezier(.333,1.303,.667,.999)}75.469%,100%{rotate:-3.024deg}}
+.m106{animation-name:k111,k112;animation-timing-function:cubic-bezier(.333,.36,.667,.709),cubic-bezier(.333,0,.667,-.926)}
+@keyframes k113{0%,74.718%{translate:6px 0}74.82%{translate:25.336px 0;animation-timing-function:cubic-bezier(.333,.453,.667,.782)}74.962%{translate:42.727px 0;animation-timing-function:cubic-bezier(.333,.614,.667,.848)}75.165%{translate:51.554px 0;animation-timing-function:cubic-bezier(.333,.797,.667,.917)}75.449%{translate:53.918px 0;animation-timing-function:linear}75.469%{translate:53.957px 0;animation-timing-function:cubic-bezier(.293,1,.624,1)}75.72%,100%{translate:54.084px 0}}
+.m107{animation-name:k113;animation-timing-function:cubic-bezier(.333,.36,.667,.709)}
+@keyframes k114{0%{visibility:hidden}74.754%,100%{visibility:visible}}
+.m108{animation-name:k112,k114;animation-timing-function:cubic-bezier(.333,0,.667,-.926),steps(1)}
+@keyframes k115{0%,74.718%{opacity:0}74.969%,100%{opacity:1}}
+.m109{animation-name:k115}
+@keyframes k116{0%,76.471%{translate:8px 0;opacity:0}77.597%,100%{translate:0 0;opacity:1}}
+.m110{animation-name:k116}
+@keyframes k117{0%,76.821%{translate:8px 0;opacity:0}77.947%,100%{translate:0 0;opacity:1}}
+.m111{animation-name:k117}
+@keyframes k118{0%,77.171%{translate:8px 0;opacity:0}78.298%,100%{translate:0 0;opacity:1}}
+.m112{animation-name:k118}
+@keyframes k119{0%,77.522%{translate:8px 0;opacity:0}78.648%,100%{translate:0 0;opacity:1}}
+.m113{animation-name:k119}
+@keyframes k120{0%,76.471%{stroke-dashoffset:1;visibility:hidden}76.512%{stroke-dashoffset:0.844;visibility:visible;animation-timing-function:cubic-bezier(.333,.395,.667,.737)}76.637%{stroke-dashoffset:0.463;visibility:visible;animation-timing-function:cubic-bezier(.333,.64,.667,.868)}76.909%{stroke-dashoffset:0.125;visibility:visible;animation-timing-function:cubic-bezier(.333,.634,.667,.855)}77.138%{stroke-dashoffset:0.065;visibility:visible;animation-timing-function:cubic-bezier(.333,1.045,.667,.983)}77.514%{stroke-dashoffset:0.051;visibility:visible;animation-timing-function:cubic-bezier(.333,1.061,.667,.981)}77.597%,100%{stroke-dashoffset:0.051;visibility:visible}}
+@keyframes k121{0%{rotate:-46.549deg}76.491%{rotate:-46.564deg}76.512%{rotate:-46.803deg;animation-timing-function:cubic-bezier(.333,.485,.667,.833)}76.783%{rotate:-48.91deg;animation-timing-function:cubic-bezier(.333,.961,.667,.942)}77.222%{rotate:-49.5deg;animation-timing-function:cubic-bezier(.333,1.203,.667,.999)}77.597%,100%{rotate:-49.525deg}}
+.m114{animation-name:k120,k121;animation-timing-function:cubic-bezier(.333,.339,.667,.68),linear}
+@keyframes k122{0%,76.471%{translate:6px 0}76.512%{translate:21.082px 0;animation-timing-function:cubic-bezier(.333,.395,.667,.737)}76.637%{translate:57.78px 0;animation-timing-function:cubic-bezier(.333,.64,.667,.868)}76.909%{translate:90.463px 0;animation-timing-function:cubic-bezier(.333,.634,.667,.855)}77.138%{translate:96.217px 0;animation-timing-function:cubic-bezier(.333,1.045,.667,.983)}77.514%{translate:97.52px 0;animation-timing-function:cubic-bezier(.333,1.061,.667,.981)}77.597%,100%{translate:97.525px 0}}
+.m115{animation-name:k122;animation-timing-function:cubic-bezier(.333,.339,.667,.68)}
+@keyframes k123{0%{visibility:hidden}76.49%,100%{visibility:visible}}
+.m116{animation-name:k121,k123;animation-timing-function:linear,steps(1)}
+@keyframes k124{0%,76.471%{opacity:0}76.721%,100%{opacity:1}}
+.m117{animation-name:k124}
+@keyframes k125{0%,76.821%{stroke-dashoffset:1;visibility:hidden}76.884%{stroke-dashoffset:0.771;visibility:visible;animation-timing-function:cubic-bezier(.333,.433,.667,.768)}77.03%{stroke-dashoffset:0.392;visibility:visible;animation-timing-function:cubic-bezier(.333,.586,.667,.838)}77.238%{stroke-dashoffset:0.178;visibility:visible;animation-timing-function:cubic-bezier(.333,.67,.667,.868)}77.489%{stroke-dashoffset:0.115;visibility:visible;animation-timing-function:cubic-bezier(.333,1.217,.667,.999)}77.927%{stroke-dashoffset:0.104;visibility:visible;animation-timing-function:linear}77.947%,100%{stroke-dashoffset:0.104;visibility:visible}}
+@keyframes k126{0%,76.821%{rotate:-16.192deg}76.967%{rotate:-16.847deg;animation-timing-function:cubic-bezier(.333,1.065,.667,.97)}77.572%{rotate:-17.781deg;animation-timing-function:cubic-bezier(.333,1.203,.667,.999)}77.947%,100%{rotate:-17.796deg}}
+.m118{animation-name:k125,k126;animation-timing-function:cubic-bezier(.333,.348,.667,.692),cubic-bezier(.333,0,.667,.634)}
+@keyframes k127{0%,76.821%{translate:6px 0}76.884%{translate:20.948px 0;animation-timing-function:cubic-bezier(.333,.433,.667,.768)}77.03%{translate:45.715px 0;animation-timing-function:cubic-bezier(.333,.586,.667,.838)}77.238%{translate:59.743px 0;animation-timing-function:cubic-bezier(.333,.67,.667,.868)}77.489%{translate:63.804px 0;animation-timing-function:cubic-bezier(.333,1.217,.667,.999)}77.927%{translate:64.577px 0;animation-timing-function:linear}100%{translate:64.577px 0}}
+.m119{animation-name:k127;animation-timing-function:cubic-bezier(.333,.348,.667,.692)}
+@keyframes k128{0%{visibility:hidden}76.851%,100%{visibility:visible}}
+.m120{animation-name:k126,k128;animation-timing-function:cubic-bezier(.333,0,.667,.634),steps(1)}
+@keyframes k129{0%,76.821%{opacity:0}77.071%,100%{opacity:1}}
+.m121{animation-name:k129}
+@keyframes k130{0%,77.171%{stroke-dashoffset:1;visibility:hidden}77.234%{stroke-dashoffset:0.771;visibility:visible;animation-timing-function:cubic-bezier(.333,.43,.667,.766)}77.38%{stroke-dashoffset:0.388;visibility:visible;animation-timing-function:cubic-bezier(.333,.583,.667,.837)}77.589%{stroke-dashoffset:0.167;visibility:visible;animation-timing-function:cubic-bezier(.333,.669,.667,.867)}77.839%{stroke-dashoffset:0.103;visibility:visible;animation-timing-function:cubic-bezier(.333,1.217,.667,.999)}78.277%{stroke-dashoffset:0.091;visibility:visible;animation-timing-function:linear}78.298%,100%{stroke-dashoffset:0.091;visibility:visible}}
+@keyframes k131{0%,77.171%{rotate:25.592deg}77.213%{rotate:25.715deg;animation-timing-function:cubic-bezier(.333,.318,.667,.736)}77.359%{rotate:26.837deg;animation-timing-function:cubic-bezier(.333,.97,.667,.951)}77.86%{rotate:27.884deg;animation-timing-function:cubic-bezier(.333,1.252,.667,1)}78.298%,100%{rotate:27.92deg}}
+.m122{animation-name:k130,k131;animation-timing-function:cubic-bezier(.333,.348,.667,.691),cubic-bezier(.333,0,.667,.173)}
+@keyframes k132{0%,77.171%{translate:6px 0}77.234%{translate:22.126px 0;animation-timing-function:cubic-bezier(.333,.43,.667,.766)}77.38%{translate:49.143px 0;animation-timing-function:cubic-bezier(.333,.583,.667,.837)}77.589%{translate:64.659px 0;animation-timing-function:cubic-bezier(.333,.669,.667,.867)}77.839%{translate:69.188px 0;animation-timing-function:cubic-bezier(.333,1.217,.667,.999)}78.277%{translate:70.052px 0;animation-timing-function:linear}100%{translate:70.052px 0}}
+.m123{animation-name:k132;animation-timing-function:cubic-bezier(.333,.348,.667,.691)}
+@keyframes k133{0%{visibility:hidden}77.199%,100%{visibility:visible}}
+.m124{animation-name:k131,k133;animation-timing-function:cubic-bezier(.333,0,.667,.173),steps(1)}
+@keyframes k134{0%,77.171%{opacity:0}77.422%,100%{opacity:1}}
+.m125{animation-name:k134}
+@keyframes k135{0%,77.522%{stroke-dashoffset:1;visibility:hidden}77.564%{stroke-dashoffset:0.844;visibility:visible;animation-timing-function:cubic-bezier(.333,.393,.667,.736)}77.689%{stroke-dashoffset:0.461;visibility:visible;animation-timing-function:cubic-bezier(.333,.637,.667,.868)}77.96%{stroke-dashoffset:0.117;visibility:visible;animation-timing-function:cubic-bezier(.333,.601,.667,.842)}78.169%{stroke-dashoffset:0.059;visibility:visible;animation-timing-function:cubic-bezier(.333,.915,.667,.958)}78.502%{stroke-dashoffset:0.042;visibility:visible;animation-timing-function:cubic-bezier(.333,1.073,.667,.994)}78.648%,100%{stroke-dashoffset:0.042;visibility:visible}}
+@keyframes k136{0%{rotate:51.192deg}77.543%{rotate:51.216deg}77.564%{rotate:51.449deg;animation-timing-function:cubic-bezier(.333,.487,.667,.834)}77.835%{rotate:53.495deg;animation-timing-function:cubic-bezier(.333,.963,.667,.942)}78.273%{rotate:54.064deg;animation-timing-function:cubic-bezier(.333,1.204,.667,.999)}78.648%,100%{rotate:54.087deg}}
+.m126{animation-name:k135,k136;animation-timing-function:cubic-bezier(.333,.339,.667,.679),linear}
+@keyframes k137{0%,77.522%{translate:6px 0}77.564%{translate:22.751px 0;animation-timing-function:cubic-bezier(.333,.393,.667,.736)}77.689%{translate:63.747px 0;animation-timing-function:cubic-bezier(.333,.637,.667,.868)}77.96%{translate:100.569px 0;animation-timing-function:cubic-bezier(.333,.601,.667,.842)}78.169%{translate:106.809px 0;animation-timing-function:cubic-bezier(.333,.915,.667,.958)}78.502%{translate:108.538px 0;animation-timing-function:cubic-bezier(.333,1.073,.667,.994)}78.648%,100%{translate:108.568px 0}}
+.m127{animation-name:k137;animation-timing-function:cubic-bezier(.333,.339,.667,.679)}
+@keyframes k138{0%{visibility:hidden}77.54%,100%{visibility:visible}}
+.m128{animation-name:k136,k138;animation-timing-function:linear,steps(1)}
+@keyframes k139{0%,77.522%{opacity:0}77.772%,100%{opacity:1}}
+.m129{animation-name:k139}
+@keyframes k140{0%,73.592%,90.613%,100%{opacity:0}74.718%,89.487%{opacity:1}}
+.m130{animation-name:k140;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k141{0%,90.113%{translate:0 8px;opacity:0}91.489%,100%{translate:0 0;opacity:1}}
+.m131{animation-name:k141}
+@keyframes k142{0%,90.864%{scale:0 1}91.99%,100%{scale:1 1}}
+@keyframes k143{0%,90.864%{opacity:0}91.239%,100%{opacity:1}}
+.m132{animation-name:k142,k143}
+@keyframes k144{0%,91.239%{translate:0 6px;opacity:0}92.365%,100%{translate:0 0;opacity:1}}
+.m133{animation-name:k144}
+@keyframes k145{0%,89.487%,100%{opacity:0}90.613%,98.874%{opacity:1}}
+.m134{animation-name:k145;animation-timing-function:cubic-bezier(.77,0,.175,1)}
+@keyframes k146{0%,0.626%,99.499%,100%{scale:0 1}98.123%{scale:1 1}98.373%{scale:1 1;animation-timing-function:cubic-bezier(.77,0,.175,1)}}
+.m135{animation-name:k146;animation-timing-function:linear}
+@media (prefers-reduced-motion:reduce){.a{animation-delay:-2.2s!important;animation-play-state:paused!important}}
+]]></style>
+  <rect width="720" height="340" fill="var(--background)"/>
+  <g class="a m27" font-size="11.5" fill="var(--muted)">
+    <text x="32" y="29.96" font-weight="500" font-size="11" letter-spacing="1.6">01 · STAGE 1 CHECKS STAGE 2</text>
+    <circle cx="624" cy="26" r="4" class="a m1"/>
+    <g transform="translate(639.7 18.41)" font-weight="500">
+      <text y="11.73" fill="var(--muted)" class="a m2">stage 1</text>
+      <text y="11.73" fill="var(--teal)" class="a m3">stage 2</text>
+    </g>
+    <g transform="translate(32 64)" font-size="15" fill="var(--staged-punctuation)">
+      <text y="15.3" fill="var(--staged-keyword)" class="a m4">const</text>
+      <text x="54" y="15.3" fill="var(--staged-plain)" class="a m4">double</text>
+      <text y="15.3" fill="var(--staged-keyword)" class="a m5">function</text>
+      <text y="15.3" fill="var(--staged-string)" class="a m6">double</text>
+      <text x="306" y="15.3" fill="var(--staged-string)" class="a m4">"</text>
+      <text x="315" y="15.3" class="a m4">,</text>
+      <text y="15.3" class="a m7">(</text>
+      <text x="171" y="38.55" fill="var(--staged-string)" class="a m4">"</text>
+      <text y="15.3" fill="var(--staged-string)" class="a m8">x</text>
+      <text x="189" y="38.55" fill="var(--staged-string)" class="a m4">"</text>
+      <text x="198" y="38.55" class="a m4">,</text>
+      <text fill="var(--staged-plain)" class="a m4"><tspan x="216" y="38.55">$</tspan><tspan x="225" fill="var(--staged-punctuation)">.</tspan></text>
+      <text x="234" y="38.55" fill="var(--staged-plain)" class="a m4">Number</text>
+      <text x="288" y="38.55" class="a m4">)</text>
+      <text x="297" y="38.55" class="a m4">]</text>
+      <text x="306" y="38.55" class="a m4">,</text>
+      <text x="18" y="61.8" fill="var(--staged-function)" class="a m4">body</text>
+      <text y="15.3" class="a m9">:</text>
+      <text x="72" y="61.8" class="a m4">(</text>
+      <text x="81" y="61.8" class="a m4">{</text>
+      <text x="99" y="61.8" fill="var(--staged-plain)" class="a m4">x</text>
+      <text x="117" y="61.8" class="a m4">}</text>
+      <text x="171" y="15.3" fill="var(--staged-type)" class="a m5">number</text>
+      <text y="15.3" class="a m10">)</text>
+      <text x="144" y="61.8" fill="var(--staged-keyword)" class="a m4">=&gt;</text>
+      <text fill="var(--staged-plain)" class="a m4"><tspan x="171" y="61.8">$</tspan><tspan x="180" fill="var(--staged-punctuation)">.</tspan></text>
+      <text x="189" y="61.8" fill="var(--staged-function)" class="a m4">mul</text>
+      <text x="216" y="61.8" class="a m4">(</text>
+      <text y="15.3" class="a m11">{</text>
+      <text x="18" y="38.55" fill="var(--staged-variable)" class="a m4">params</text>
+      <text x="72" y="38.55" class="a m4">:</text>
+      <text x="90" y="38.55" class="a m4">[</text>
+      <text fill="var(--staged-plain)" class="a m4"><tspan x="99" y="38.55">$</tspan><tspan x="108" fill="var(--staged-punctuation)">.</tspan></text>
+      <text x="117" y="38.55" fill="var(--staged-function)" class="a m4">param</text>
+      <text x="18" y="38.55" fill="var(--staged-keyword)" class="a m5">return</text>
+      <text y="15.3" fill="var(--staged-plain)" class="a m12">x</text>
+      <text x="234" y="61.8" class="a m4">,</text>
+      <text y="15.3" fill="var(--staged-keyword)" class="a m13">*</text>
+      <text fill="var(--staged-plain)" class="a m4"><tspan x="198" y="15.3">$</tspan><tspan x="207" fill="var(--staged-punctuation)">.</tspan></text>
+      <text x="216" y="15.3" fill="var(--staged-function)" class="a m4">fn</text>
+      <text x="234" y="15.3" class="a m4">(</text>
+      <text x="243" y="15.3" fill="var(--staged-string)" class="a m4">"</text>
+      <text y="15.3" fill="var(--staged-number)" class="a m14">2</text>
+      <text x="261" y="61.8" class="a m4">)</text>
+      <text x="270" y="61.8" class="a m4">,</text>
+      <text x="126" y="38.55" class="a m5">;</text>
+      <text y="15.3" class="a m15">}</text>
+      <text x="9" y="85.05" class="a m4">)</text>
+      <text y="131.55" fill="var(--staged-keyword)" class="a m4">yield</text>
+      <text x="45" y="131.55" fill="var(--staged-keyword)" class="a m4">*</text>
+      <text fill="var(--staged-plain)" class="a m4"><tspan x="63" y="131.55">$</tspan><tspan x="72" fill="var(--staged-punctuation)">.</tspan></text>
+      <text y="15.3" fill="var(--staged-function)" class="a m16">const</text>
+      <text x="126" y="131.55" class="a m4">(</text>
+      <text x="135" y="131.55" fill="var(--staged-string)" class="a m4">"</text>
+      <text y="15.3" fill="var(--staged-string)" class="a m17">answer</text>
+      <text x="198" y="131.55" fill="var(--staged-string)" class="a m4">"</text>
+      <text x="207" y="131.55" class="a m4">,</text>
+      <text y="15.3" class="a m18">=</text>
+      <text x="135" y="15.3" fill="var(--staged-keyword)" class="a m4">yield</text>
+      <text y="15.3" fill="var(--staged-function)" class="a m19">double</text>
+      <text y="15.3" class="a m20">(</text>
+      <text x="288" y="131.55" fill="var(--staged-string)" class="a m21">"</text>
+      <text y="15.3" fill="var(--staged-string)" class="a m22">21</text>
+      <text x="315" y="131.55" fill="var(--staged-string)" class="a m21">"</text>
+      <text y="15.3" class="a m23">)</text>
+      <g class="a m24">
+        <text y="15.3" font-size="15" fill="var(--staged-punctuation)" class="a m4">)</text>
+      </g>
+      <text x="225" y="85.05" class="a m5">;</text>
+    </g>
+    <path d="M320 199.275L324 197.475L328 201.075L332 197.475L336 201.075L340 197.475L344 201.075L348 197.475L352 201.075L356 197.475" fill="none" stroke="var(--error)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1 2" class="a m25"/>
+    <text x="32" y="222.095" font-size="12" fill="var(--error)" class="a m26">TS2345: Argument of type '[string]' is not assignable to parameter of type 'never'.</text>
+    <text x="32" y="239.915" class="a m26">CallArguments&lt;[number], ["21"]&gt; has conflicting types at property '0'.</text>
+  </g>
+  <g class="a m40" font-size="14.5" fill="var(--muted)">
+    <animateTransform attributeName="transform" type="scale" values="0;1;0" keyTimes="0;0.17146;0.38173" calcMode="discrete" dur="39.95s" repeatCount="indefinite"/>
+    <text x="32" y="29.96" font-weight="500" font-size="11" letter-spacing="1.6">02 · UNROLLING &amp; HYGIENE</text>
+    <g class="a m37" fill="var(--staged-punctuation)">
+      <g transform="translate(32 66)">
+        <text><tspan y="14.79" fill="var(--staged-keyword)">let </tspan><tspan x="34.8" fill="var(--staged-plain)">expr</tspan><tspan x="69.6">: </tspan><tspan x="87" fill="var(--staged-type)">$</tspan><tspan x="95.7">.</tspan><tspan x="104.4" fill="var(--staged-type)">Expr</tspan><tspan x="139.2">&lt;</tspan><tspan x="147.9" fill="var(--staged-type)">number</tspan><tspan x="200.1">&gt; = </tspan><tspan x="234.9" fill="var(--staged-plain)">$</tspan><tspan x="243.6">.</tspan><tspan x="252.3" fill="var(--staged-function)">lift</tspan><tspan x="287.1">(</tspan><tspan x="295.8" fill="var(--staged-number)">1</tspan><tspan x="304.5">)</tspan></text>
+        <text><tspan y="37.265" fill="var(--staged-keyword)">for </tspan><tspan x="34.8">(</tspan><tspan x="43.5" fill="var(--staged-keyword)">let </tspan><tspan x="78.3" fill="var(--staged-plain)">i </tspan><tspan x="95.7">= </tspan><tspan x="113.1" fill="var(--staged-number)">0</tspan><tspan x="121.8">; </tspan><tspan x="139.2" fill="var(--staged-plain)">i </tspan><tspan x="156.6">&lt; </tspan><tspan x="174" fill="var(--staged-number)">3</tspan><tspan x="182.7">; </tspan><tspan x="200.1" fill="var(--staged-plain)">i</tspan><tspan x="208.8">++) </tspan><tspan x="243.6" fill="var(--staged-plain)">expr </tspan><tspan x="287.1">= </tspan><tspan x="304.5" fill="var(--staged-plain)">$</tspan><tspan x="313.2">.</tspan><tspan x="321.9" fill="var(--staged-function)">mul</tspan><tspan x="348">(</tspan><tspan x="356.7" fill="var(--staged-plain)">expr</tspan><tspan x="391.5">, </tspan><tspan x="408.9" fill="var(--staged-plain)">x</tspan><tspan x="417.6">)</tspan></text>
+      </g>
+      <g class="a m32" font-size="12" font-weight="500" fill="var(--amber)">
+        <text y="12.24" class="a m28">i = 0</text>
+        <text y="12.24" class="a m29">i = 1</text>
+        <text y="12.24" class="a m30">i = 2</text>
+        <text y="12.24" class="a m31">done</text>
+      </g>
+      <rect x="32" y="128" width="656" height="1" fill="var(--border)"/>
+      <text x="32" y="154.14" font-weight="500" font-size="11.5" fill="var(--teal)">stage-2 node</text>
+      <g transform="translate(32 168)">
+        <text y="14.79" fill="var(--staged-keyword)">const</text>
+        <text x="52.2" y="14.79" fill="var(--staged-plain)">tmp</text>
+        <text x="87" y="14.79">=</text>
+        <text x="104.4" y="14.79" fill="var(--staged-number)">1</text>
+        <text x="121.8" y="14.79" class="a m33">*</text>
+        <text x="139.2" y="14.79" fill="var(--staged-plain)" class="a m33">x</text>
+        <text x="156.6" y="14.79" class="a m34">*</text>
+        <text x="174" y="14.79" fill="var(--staged-plain)" class="a m34">x</text>
+        <text x="191.4" y="14.79" class="a m35">*</text>
+        <text x="208.8" y="14.79" fill="var(--staged-plain)" class="a m35">x</text>
+        <text y="14.79" class="a m36">;</text>
+      </g>
+    </g>
+    <g transform="translate(32 82)" class="a m38" fill="var(--staged-punctuation)">
+      <text><tspan y="14.79" fill="var(--staged-keyword)">function </tspan><tspan x="78.3" fill="var(--staged-function)">polynomial</tspan><tspan x="165.3">(</tspan><tspan x="174" fill="var(--staged-plain)">x</tspan><tspan x="182.7">: </tspan><tspan x="200.1" fill="var(--staged-type)">number</tspan><tspan x="252.3">) {</tspan></text>
+      <text xml:space="preserve"><tspan y="37.265" fill="var(--staged-keyword)">  const </tspan><tspan x="69.6" fill="var(--staged-plain)">tmp </tspan><tspan x="104.4">= </tspan><tspan x="121.8" fill="var(--staged-number)">1 </tspan><tspan x="139.2">* </tspan><tspan x="156.6" fill="var(--staged-plain)">x </tspan><tspan x="174">* </tspan><tspan x="191.4" fill="var(--staged-plain)">x </tspan><tspan x="208.8">* </tspan><tspan x="226.2" fill="var(--staged-plain)">x</tspan><tspan x="234.9">;</tspan></text>
+      <text xml:space="preserve"><tspan y="59.74" fill="var(--staged-keyword)">  const </tspan><tspan x="69.6" fill="var(--staged-plain)">tmp_2 </tspan><tspan x="121.8">= </tspan><tspan x="139.2" fill="var(--staged-number)">1 </tspan><tspan x="156.6">* </tspan><tspan x="174" fill="var(--staged-plain)">x </tspan><tspan x="191.4">* </tspan><tspan x="208.8" fill="var(--staged-plain)">x</tspan><tspan x="217.5">;</tspan></text>
+      <text xml:space="preserve" fill="var(--staged-plain)"><tspan y="82.215" fill="var(--staged-keyword)">  return </tspan><tspan x="78.3">tmp </tspan><tspan x="113.1" fill="var(--staged-punctuation)">+ </tspan><tspan x="130.5">tmp_2</tspan><tspan x="174" fill="var(--staged-punctuation)">;</tspan></text>
+      <text y="104.69">}</text>
+    </g>
+    <text x="32" y="228.32" font-size="12" class="a m39">Two calls to savedPower() keep bindings distinct: tmp and tmp_2.</text>
+  </g>
+  <g class="a m63" font-size="11.5" fill="var(--muted)">
+    <animateTransform attributeName="transform" type="scale" values="0;1;0" keyTimes="0;0.34543;0.58573" calcMode="discrete" dur="39.95s" repeatCount="indefinite"/>
+    <text x="32" y="29.96" font-weight="500" font-size="11" letter-spacing="1.6">03 · TYPE-LEVEL COMPUTATION</text>
+    <g transform="translate(32 60)" font-size="12.5" fill="var(--staged-punctuation)">
+      <text><tspan y="12.75" fill="var(--staged-keyword)">const </tspan><tspan x="45" fill="var(--staged-plain)">Unwrap </tspan><tspan x="97.5">= </tspan><tspan x="112.5" fill="var(--staged-plain)">$</tspan><tspan x="120">.</tspan><tspan x="127.5" fill="var(--staged-function)">Conditional</tspan><tspan x="210">(</tspan><tspan x="217.5" fill="var(--staged-plain)">T</tspan><tspan x="225">, </tspan><tspan x="240" fill="var(--staged-plain)">$</tspan><tspan x="247.5">.</tspan><tspan x="255" fill="var(--staged-function)">Promise</tspan><tspan x="307.5">(</tspan><tspan x="315" fill="var(--staged-plain)">$</tspan><tspan x="322.5">.</tspan><tspan x="330" fill="var(--staged-function)">Infer</tspan><tspan x="367.5">(</tspan><tspan x="375" fill="var(--staged-string)">"U"</tspan><tspan x="397.5">)), ({ </tspan><tspan x="450" fill="var(--staged-plain)">U </tspan><tspan x="465">}) </tspan><tspan x="487.5" fill="var(--staged-keyword)">=&gt; </tspan><tspan x="510" fill="var(--staged-plain)">U</tspan><tspan x="517.5">, </tspan><tspan x="532.5" fill="var(--staged-plain)">T</tspan><tspan x="540">)</tspan></text>
+      <text xml:space="preserve"><tspan y="32.75" fill="var(--staged-keyword)">const </tspan><tspan x="45" fill="var(--staged-plain)">Boxed  </tspan><tspan x="97.5">= </tspan><tspan x="112.5" fill="var(--staged-plain)">$</tspan><tspan x="120">.</tspan><tspan x="127.5" fill="var(--staged-function)">Mapped</tspan><tspan x="172.5">(</tspan><tspan x="180" fill="var(--staged-string)">"K"</tspan><tspan x="202.5">, </tspan><tspan x="217.5" fill="var(--staged-plain)">T</tspan><tspan x="225">, (</tspan><tspan x="247.5" fill="var(--staged-plain)">K</tspan><tspan x="255">) </tspan><tspan x="270" fill="var(--staged-keyword)">=&gt; </tspan><tspan x="292.5" fill="var(--staged-plain)">$</tspan><tspan x="300">.</tspan><tspan x="307.5" fill="var(--staged-function)">Object</tspan><tspan x="352.5">({ </tspan><tspan x="375" fill="var(--staged-variable)">v</tspan><tspan x="382.5">: </tspan><tspan x="397.5" fill="var(--staged-plain)">$</tspan><tspan x="405">.</tspan><tspan x="412.5" fill="var(--staged-function)">IndexedAccess</tspan><tspan x="510">(</tspan><tspan x="517.5" fill="var(--staged-plain)">T</tspan><tspan x="525">, </tspan><tspan x="540" fill="var(--staged-plain)">K</tspan><tspan x="547.5">) }))</tspan></text>
+      <text><tspan y="72.75" fill="var(--staged-keyword)">const </tspan><tspan x="45" fill="var(--staged-plain)">Out </tspan><tspan x="75">= </tspan><tspan x="90" fill="var(--staged-function)">Unwrap</tspan><tspan x="135">(</tspan><tspan x="142.5" fill="var(--staged-plain)">$</tspan><tspan x="150">.</tspan><tspan x="157.5" fill="var(--staged-function)">Promise</tspan><tspan x="210">(</tspan><tspan x="217.5" fill="var(--staged-function)">Result</tspan><tspan x="262.5">(</tspan><tspan x="270" fill="var(--staged-function)">Boxed</tspan><tspan x="307.5">(</tspan><tspan x="315" fill="var(--staged-plain)">Query</tspan><tspan x="352.5">), </tspan><tspan x="375" fill="var(--staged-plain)">$</tspan><tspan x="382.5">.</tspan><tspan x="390" fill="var(--staged-plain)">Number</tspan><tspan x="435">)))</tspan></text>
+    </g>
+    <rect x="32.5" y="168.5" width="656" height="108" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+    <text x="50" y="194.14" font-weight="500" fill="var(--teal)">$.Denotes&lt;typeof Out&gt;</text>
+    <g class="a m44">
+      <text y="11.73" class="a m41">symbolic</text>
+      <text y="11.73" class="a m42">conditional + infer U</text>
+      <text y="11.73" class="a m43">mapped + union</text>
+    </g>
+    <g transform="translate(50 212)" font-size="13" fill="var(--staged-punctuation)">
+      <text y="13.26" fill="var(--staged-plain)" class="a m45">Unwrap</text>
+      <text x="46.8" y="13.26" class="a m45">&lt;</text>
+      <text x="54.6" y="13.26" fill="var(--staged-type)" class="a m45">Promise</text>
+      <text x="109.2" y="13.26" class="a m45">&lt;</text>
+      <g class="a m47">
+        <text y="13.26" font-size="13" fill="var(--staged-plain)" class="a m46">Result</text>
+      </g>
+      <g class="a m48">
+        <text y="13.26" font-size="13" fill="var(--staged-punctuation)" class="a m46">&lt;</text>
+      </g>
+      <g class="a m49">
+        <text y="13.26" font-size="13" fill="var(--staged-plain)" class="a m46">Boxed</text>
+      </g>
+      <g class="a m50">
+        <text y="13.26" font-size="13" fill="var(--staged-punctuation)" class="a m46">&lt;</text>
+      </g>
+      <text x="218.4" y="13.26" fill="var(--staged-plain)" class="a m45">Query</text>
+      <g class="a m52">
+        <text y="13.26" font-size="13" fill="var(--staged-punctuation)" class="a m51">{</text>
+      </g>
+      <text x="15.6" y="13.26" fill="var(--staged-plain)" class="a m53">ok</text>
+      <text x="31.2" y="13.26" class="a m53">:</text>
+      <text x="46.8" y="13.26" fill="var(--staged-constant)" class="a m53">true</text>
+      <text x="78" y="13.26" class="a m53">;</text>
+      <text x="93.6" y="13.26" fill="var(--staged-plain)" class="a m53">value</text>
+      <text x="132.6" y="13.26" class="a m53">:</text>
+      <text x="148.2" y="13.26" class="a m53">{</text>
+      <g class="a m54">
+        <text y="13.26" font-size="13" fill="var(--staged-plain)" class="a m51">readonly</text>
+      </g>
+      <g class="a m55">
+        <text y="13.26" font-size="13" fill="var(--staged-plain)" class="a m51">id</text>
+      </g>
+      <g class="a m56">
+        <text y="13.26" font-size="13" fill="var(--staged-punctuation)" class="a m51">:</text>
+      </g>
+      <text x="265.2" y="13.26" class="a m53">{</text>
+      <text x="280.8" y="13.26" fill="var(--staged-plain)" class="a m53">v</text>
+      <text x="288.6" y="13.26" class="a m53">:</text>
+      <g class="a m57">
+        <text y="13.26" font-size="13" fill="var(--staged-plain)" class="a m51">string</text>
+      </g>
+      <g class="a m58">
+        <text y="13.26" font-size="13" fill="var(--staged-punctuation)" class="a m51">}</text>
+      </g>
+      <g class="a m59">
+        <text y="13.26" font-size="13" fill="var(--staged-punctuation)" class="a m46">&gt;</text>
+      </g>
+      <g class="a m60">
+        <text y="13.26" font-size="13" fill="var(--staged-punctuation)" class="a m46">,</text>
+      </g>
+      <text x="374.4" y="13.26" class="a m53">}</text>
+      <text x="390" y="13.26" class="a m53">}</text>
+      <text x="15.6" y="33.41" class="a m53">|</text>
+      <text x="31.2" y="33.41" class="a m53">{</text>
+      <text x="46.8" y="33.41" fill="var(--staged-plain)" class="a m53">ok</text>
+      <text x="62.4" y="33.41" class="a m53">:</text>
+      <text x="78" y="33.41" fill="var(--staged-constant)" class="a m53">false</text>
+      <text x="117" y="33.41" class="a m53">;</text>
+      <text x="132.6" y="33.41" fill="var(--staged-plain)" class="a m53">error</text>
+      <text x="171.6" y="33.41" class="a m53">:</text>
+      <text y="13.26" fill="var(--staged-plain)" class="a m61">number</text>
+      <text x="327.6" y="13.26" class="a m45">&gt;&gt;&gt;</text>
+      <text x="351" y="13.26" class="a m62">&gt;</text>
+      <text x="241.8" y="33.41" class="a m53">}</text>
+    </g>
+  </g>
+  <g class="a m104">
+    <animateTransform attributeName="transform" type="scale" values="0;1;0" keyTimes="0;0.54944;0.7597" calcMode="discrete" dur="39.95s" repeatCount="indefinite"/>
+    <text x="32" y="29.96" font-weight="500" font-size="11" letter-spacing="1.6" fill="var(--muted)">04 · GUARDS &amp; TYPED PROXIES</text>
+    <g transform="translate(32 104)" font-size="13.5" fill="var(--staged-punctuation)">
+      <text y="13.77" fill="var(--staged-keyword)" class="a m64">yield</text>
+      <text x="40.5" y="13.77" fill="var(--staged-keyword)" class="a m64">*</text>
+      <text fill="var(--staged-plain)" class="a m64"><tspan x="56.7" y="13.77">$</tspan><tspan x="64.8" fill="var(--staged-punctuation)">.</tspan></text>
+      <text y="13.77" fill="var(--staged-function)" class="a m65">if</text>
+      <text y="13.77" class="a m66">(</text>
+      <text fill="var(--staged-plain)" class="a m64"><tspan x="97.2" y="13.77">$</tspan><tspan x="105.3" fill="var(--staged-punctuation)">.</tspan></text>
+      <text x="113.4" y="13.77" fill="var(--staged-function)" class="a m64">isTypeof</text>
+      <text x="178.2" y="13.77" class="a m64">(</text>
+      <text x="32.4" y="13.77" fill="var(--staged-keyword)" class="a m67">typeof</text>
+      <text y="13.77" fill="var(--staged-plain)" class="a m68">input</text>
+      <text x="226.8" y="13.77" class="a m64">,</text>
+      <text x="137.7" y="13.77" class="a m67">===</text>
+      <text y="13.77" fill="var(--staged-string)" class="a m69">"</text>
+      <text y="13.77" fill="var(--staged-string)" class="a m70">string</text>
+      <text y="13.77" fill="var(--staged-string)" class="a m71">"</text>
+      <text y="13.77" class="a m72">)</text>
+      <text x="315.9" y="13.77" class="a m64">,</text>
+      <text x="332.1" y="13.77" fill="var(--staged-keyword)" class="a m64">function</text>
+      <text x="396.9" y="13.77" fill="var(--staged-keyword)" class="a m64">*</text>
+      <text x="405" y="13.77" class="a m64">(</text>
+      <text y="13.77" class="a m73">{</text>
+      <text x="16.2" y="34.695" fill="var(--staged-keyword)">const</text>
+      <text x="64.8" y="34.695" fill="var(--staged-plain)" class="a m64">trimmed</text>
+      <text y="13.77" fill="var(--staged-plain)" class="a m74">text</text>
+      <text x="445.5" y="13.77" class="a m64">)</text>
+      <text x="97.2" y="34.695" class="a m67">:</text>
+      <text x="113.4" y="34.695" fill="var(--staged-type)" class="a m67">string</text>
+      <text y="13.77" class="a m75">=</text>
+      <text x="145.8" y="34.695" fill="var(--staged-keyword)" class="a m64">yield</text>
+      <text x="186.3" y="34.695" fill="var(--staged-keyword)" class="a m64">*</text>
+      <text fill="var(--staged-plain)" class="a m64"><tspan x="202.5" y="34.695">$</tspan><tspan x="210.6" fill="var(--staged-punctuation)">.</tspan></text>
+      <text x="186.3" y="34.695" fill="var(--staged-plain)" class="a m67">input</text>
+      <text x="226.8" y="34.695" class="a m67">;</text>
+      <text y="13.77" fill="var(--staged-function)" class="a m76">const</text>
+      <text x="259.2" y="34.695" class="a m64">(</text>
+      <text x="267.3" y="34.695" fill="var(--staged-string)" class="a m64">"</text>
+      <text y="13.77" fill="var(--staged-string)" class="a m77">trimmed</text>
+      <text x="332.1" y="34.695" fill="var(--staged-string)" class="a m64">"</text>
+      <text x="340.2" y="34.695" class="a m64">,</text>
+      <text x="129.6" y="55.62" class="a m67">=</text>
+      <text y="13.77" fill="var(--staged-plain)" class="a m78">text</text>
+      <text y="13.77" class="a m79">.</text>
+      <text y="13.77" fill="var(--staged-function)" class="a m80">trim</text>
+      <text y="13.77" class="a m81">(</text>
+      <text y="13.77" class="a m82">)</text>
+      <text x="445.5" y="34.695" class="a m64">)</text>
+      <text x="16.2" y="55.62" fill="var(--staged-keyword)" class="a m64">yield</text>
+      <text x="56.7" y="55.62" fill="var(--staged-keyword)" class="a m64">*</text>
+      <text fill="var(--staged-plain)" class="a m64"><tspan x="72.9" y="55.62">$</tspan><tspan x="81" fill="var(--staged-punctuation)">.</tspan></text>
+      <text x="234.9" y="55.62" class="a m67">;</text>
+      <text y="13.77" fill="var(--staged-function)" class="a m83">if</text>
+      <text y="13.77" class="a m84">(</text>
+      <text fill="var(--staged-plain)" class="a m64"><tspan x="113.4" y="55.62">$</tspan><tspan x="121.5" fill="var(--staged-punctuation)">.</tspan></text>
+      <text x="129.6" y="55.62" fill="var(--staged-function)" class="a m64">neq</text>
+      <text x="153.9" y="55.62" class="a m64">(</text>
+      <text y="13.77" fill="var(--staged-plain)" class="a m85">trimmed</text>
+      <text x="218.7" y="55.62" class="a m64">,</text>
+      <text x="113.4" y="76.545" class="a m67">!==</text>
+      <text y="13.77" fill="var(--staged-string)" class="a m86">"</text>
+      <text y="13.77" fill="var(--staged-string)" class="a m87">"</text>
+      <text y="13.77" class="a m88">)</text>
+      <text x="259.2" y="55.62" class="a m64">,</text>
+      <text x="275.4" y="55.62" fill="var(--staged-keyword)" class="a m64">function</text>
+      <text x="340.2" y="55.62" fill="var(--staged-keyword)" class="a m64">*</text>
+      <text x="348.3" y="55.62" class="a m64">(</text>
+      <text x="356.4" y="55.62" class="a m64">)</text>
+      <text y="13.77" class="a m89">{</text>
+      <text x="32.4" y="76.545" fill="var(--staged-keyword)" class="a m64">yield</text>
+      <text x="72.9" y="76.545" fill="var(--staged-keyword)" class="a m64">*</text>
+      <text fill="var(--staged-plain)" class="a m64"><tspan x="89.1" y="76.545">$</tspan><tspan x="97.2" fill="var(--staged-punctuation)">.</tspan></text>
+      <text y="13.77" fill="var(--staged-function)" class="a m90">return</text>
+      <text x="153.9" y="76.545" class="a m64">(</text>
+      <text fill="var(--staged-plain)" class="a m64"><tspan x="162" y="76.545">$</tspan><tspan x="170.1" fill="var(--staged-punctuation)">.</tspan></text>
+      <text x="178.2" y="76.545" fill="var(--staged-function)" class="a m64">object</text>
+      <text x="226.8" y="76.545" class="a m64">(</text>
+      <text y="13.77" class="a m91">{</text>
+      <text y="13.77" fill="var(--staged-variable)" class="a m92">ok</text>
+      <text y="13.77" class="a m93">:</text>
+      <text y="13.77" fill="var(--staged-constant)" class="a m94">true</text>
+      <text y="13.77" class="a m95">,</text>
+      <text y="13.77" fill="var(--staged-variable)" class="a m96">value</text>
+      <text y="13.77" class="a m97">:</text>
+      <text y="13.77" fill="var(--staged-plain)" class="a m98">trimmed</text>
+      <text y="13.77" class="a m99">}</text>
+      <text x="461.7" y="76.545" class="a m64">)</text>
+      <text x="469.8" y="76.545" class="a m64">)</text>
+      <text x="315.9" y="97.47" class="a m67">;</text>
+      <text y="13.77" class="a m100">}</text>
+      <text x="24.3" y="97.47" class="a m64">)</text>
+      <text y="13.77" class="a m101">}</text>
+      <text x="8.1" y="118.395" class="a m64">,</text>
+      <text x="24.3" y="118.395" fill="var(--staged-string)" class="a m64">"</text>
+      <text x="32.4" y="118.395" fill="var(--staged-string)" class="a m64">text</text>
+      <text x="64.8" y="118.395" fill="var(--staged-string)" class="a m64">"</text>
+      <text x="72.9" y="118.395" class="a m64">)</text>
+    </g>
+    <g class="a m102">
+      <rect x="325.8" y="54.5" width="272" height="30" rx="6" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="339.3" y="73.32" font-size="12" fill="var(--teal)">const text: $.Ref&lt;string, "const"&gt;</text>
+      <rect x="460.3" y="84" width="2" height="14" fill="var(--border)"/>
+    </g>
+    <rect x="388.4" y="143.298" width="89.1" height="2" rx="1" fill="var(--teal)" class="a m103"/>
+  </g>
+  <g class="a m130" font-size="11.5" fill="var(--muted)">
+    <animateTransform attributeName="transform" type="scale" values="0;1;0" keyTimes="0;0.7234;0.91865" calcMode="discrete" dur="39.95s" repeatCount="indefinite"/>
+    <text x="32" y="29.96" font-weight="500" font-size="11" letter-spacing="1.6">05 · ONE PROGRAM, MANY CONSUMERS</text>
+    <rect x="32.5" y="138.5" width="115" height="68.02" rx="8" fill="var(--surface)" stroke="var(--border)"/>
+    <text x="45" y="167.75" font-weight="500" font-size="12.5" fill="var(--ink)">$.build(...)</text>
+    <text x="45" y="186.72" font-size="11">stage 1</text>
+    <g class="a m105">
+      <rect x="208.75" y="132.75" width="115.3" height="73.18" rx="8" fill="var(--surface)" stroke="var(--teal)" stroke-width="1.5"/>
+      <text x="223.5" y="164.76" font-weight="500" font-size="13" fill="var(--teal)">Plain IR</text>
+      <text x="223.5" y="183.88" font-size="11" fill="var(--muted)">walkable JSON</text>
+    </g>
+    <g class="a m109">
+      <animateTransform attributeName="transform" type="scale" values="1;0;1" keyTimes="0;0.01252;0.73467" calcMode="discrete" dur="39.95s" repeatCount="indefinite"/>
+      <line x1="154" y1="172.51" x2="202.084" y2="172.51" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="transform-origin:148px 172.51px" pathLength="1" stroke-dasharray="1 2" class="a m106"/>
+      <g style="transform-origin:148px 172.51px" class="a m108">
+        <polyline points="-7.204 -3.48 0 0 -7.204 3.48" transform="translate(148 172.51)" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="a m107"/>
+      </g>
+    </g>
+    <g transform="translate(392 68)" class="a m110">
+      <rect x="0.5" y="0.5" width="295" height="44.18" rx="7" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="11" y="26.73" font-weight="500" fill="var(--teal)">ts-macros/emit</text>
+      <text x="243.6" y="26.73" fill="var(--ink)">emitTs</text>
+    </g>
+    <g transform="translate(392 125.18)" class="a m111">
+      <rect x="0.5" y="0.5" width="295" height="44.18" rx="7" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="11" y="26.73" font-weight="500" fill="var(--teal)">ts-macros/emit</text>
+      <text x="243.6" y="26.73" fill="var(--ink)">emitJs</text>
+    </g>
+    <g transform="translate(392 182.36)" class="a m112">
+      <rect x="0.5" y="0.5" width="295" height="44.18" rx="7" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="11" y="26.73" font-weight="500" fill="var(--teal)">ts-macros/ir</text>
+      <text x="229.8" y="26.73" fill="var(--ink)">evaluate</text>
+    </g>
+    <g transform="translate(392 239.54)" class="a m113">
+      <rect x="0.5" y="0.5" width="295" height="44.18" rx="7" fill="var(--surface)" stroke="var(--border)"/>
+      <text x="11" y="26.73" font-weight="500" fill="var(--teal)">ts-macros/ir</text>
+      <text x="181.5" y="26.73" fill="var(--ink)">explain · solve</text>
+    </g>
+    <g class="a m117">
+      <animateTransform attributeName="transform" type="scale" values="1;0;1" keyTimes="0;0.01252;0.75219" calcMode="discrete" dur="39.95s" repeatCount="indefinite"/>
+      <line x1="330.8" y1="169.34" x2="427.276" y2="169.34" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="transform-origin:324.8px 169.34px" pathLength="1" stroke-dasharray="1 2" class="a m114"/>
+      <g style="transform-origin:324.8px 169.34px" class="a m116">
+        <polyline points="-7.204 -3.48 0 0 -7.204 3.48" transform="translate(324.8 169.34)" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="a m115"/>
+      </g>
+    </g>
+    <g class="a m121">
+      <animateTransform attributeName="transform" type="scale" values="1;0;1" keyTimes="0;0.01252;0.75569" calcMode="discrete" dur="39.95s" repeatCount="indefinite"/>
+      <line x1="330.8" y1="169.34" x2="396.15" y2="169.34" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="transform-origin:324.8px 169.34px" pathLength="1" stroke-dasharray="1 2" class="a m118"/>
+      <g style="transform-origin:324.8px 169.34px" class="a m120">
+        <polyline points="-7.204 -3.48 0 0 -7.204 3.48" transform="translate(324.8 169.34)" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="a m119"/>
+      </g>
+    </g>
+    <g class="a m125">
+      <animateTransform attributeName="transform" type="scale" values="1;0;1" keyTimes="0;0.01252;0.7592" calcMode="discrete" dur="39.95s" repeatCount="indefinite"/>
+      <line x1="330.8" y1="169.34" x2="401.24" y2="169.34" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="transform-origin:324.8px 169.34px" pathLength="1" stroke-dasharray="1 2" class="a m122"/>
+      <g style="transform-origin:324.8px 169.34px" class="a m124">
+        <polyline points="-7.204 -3.48 0 0 -7.204 3.48" transform="translate(324.8 169.34)" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="a m123"/>
+      </g>
+    </g>
+    <g class="a m129">
+      <animateTransform attributeName="transform" type="scale" values="1;0;1" keyTimes="0;0.01252;0.7627" calcMode="discrete" dur="39.95s" repeatCount="indefinite"/>
+      <line x1="330.8" y1="169.34" x2="437.876" y2="169.34" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="transform-origin:324.8px 169.34px" pathLength="1" stroke-dasharray="1 2" class="a m126"/>
+      <g style="transform-origin:324.8px 169.34px" class="a m128">
+        <polyline points="-7.204 -3.48 0 0 -7.204 3.48" transform="translate(324.8 169.34)" fill="none" stroke="var(--teal)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="a m127"/>
+      </g>
+    </g>
+  </g>
+  <g class="a m134">
+    <animateTransform attributeName="transform" type="scale" values="1;0;1" keyTimes="0;0.01252;0.88235" calcMode="discrete" dur="39.95s" repeatCount="indefinite"/>
+    <text x="264.75" y="162.721" font-family="'Source Serif 4'" font-size="42" letter-spacing="-0.6" fill="var(--ink)" class="a m131">ts-macros</text>
+    <rect x="332" y="182" width="56" height="2" rx="1" fill="var(--teal)" class="a m132 fb"/>
+    <text x="196.2" y="212.68" font-size="13" fill="var(--muted)" class="a m133">typed staged metaprogramming in TypeScript</text>
+  </g>
+  <rect x="32" y="326" width="656" height="2" rx="1" fill="var(--surface)"/>
+  <rect x="32" y="326" width="656" height="2" rx="1" fill="var(--teal)" style="transform-origin:32px 327px" class="a m135"/>
+</svg>

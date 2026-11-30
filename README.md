@@ -2,11 +2,11 @@
 
 `ts-macros` is my attempt at doing typed staged metaprogramming in TypeScript.
 
-The TypeScript compiler checks the types of the expressions you construct, not just the shape of their AST nodes. Use it to turn schemas, query plans, or configuration into specialized programs.
+Write a TypeScript program in stage 1 that constructs another TypeScript program for stage 2, while TypeScript checks both. Turn schemas, queries, or rules into specialized code, or interpret the built program as plain data.
 
-![The sumUntil builder transforms into its emitted TypeScript.](assets/sum-until.svg)
+![Short film walking through ts-macros: stage-1 type checking, loop unrolling, type-level evaluation, guard narrowing, and plain IR consumers.](assets/ts-macros-film.svg)
 
-## Example
+## Stage 1 checks stage 2
 
 ```ts
 import * as $ from "ts-macros"
@@ -25,7 +25,7 @@ const program = $.build(function*() {
 console.log(emitTs(program))
 ```
 
-Emits TypeScript source:
+Emits stage-2 TypeScript:
 
 ```text
 function double(x: number) {
@@ -34,55 +34,109 @@ function double(x: number) {
 const answer = double(21);
 ```
 
-Passing `"21"` rather than `21` is a type error in the builder, before any code is emitted.
+Calling `double("21")` fails typechecking in stage 1, before anything is emitted.
 
-## Working with expressions
+## Run TypeScript now, emit only what's left
 
-Property reads and calls build stage-2 expressions. For example, `row.name.toUpperCase()` reads `name` and calls the string method when stage 2 runs. Call a generic function after supplying its type arguments with `$.instantiate(select, UserFields)(user)`. Operators and writes use builders such as `$.add(total, 1)` and `yield* $.assign(row.count, 1)`.
-
-A declared generic type takes its type arguments directly. For example, `Result(UserFields, $.Number)` builds the stage-2 type reference `Result<UserFields, number>`.
-
-- Read a fixed tuple with `pair[0]`. For a dynamic-length array or a stage-2 index, use `$.index(items, i)`. Its denotation includes `undefined` when the index can miss.
-- Use `$.prop(record, key)` for an open string index signature. Use `$.prop(promise, "then")` to read a stage-2 method that JavaScript also uses as a stage-1 protocol.
-- When stage 1 learns a field name from a schema, `$.checkedProp(row, key, $.String)` checks the field against the supplied type before constructing the read.
-
-## Externals and guards
-
-An external can carry a type node that guards inspect during stage 1. In this function, a successful test gives the body an object binding. The call to `read` runs once.
+Ordinary stage-1 functions and loops execute during `$.build` and disappear from stage 2. Fresh bindings stay hygienic automatically:
 
 ```ts
-const read = $.external("read", $.Function([], $.Unknown))
+function power(x: $.In<number>, n: number): $.Expr<number> {
+  let result: $.Expr<number> = $.lift(1)
+  for (let i = 0; i < n; i++) result = $.mul(result, x)
+  return result
+}
+
+function* savedPower(x: $.In<number>, n: number) {
+  return yield* $.const("tmp", power(x, n))
+}
 
 const program = $.build(function*() {
-  yield* $.fn("hasName", {
-    body: function*() {
-      yield* $.if(
-        $.isTypeof(read(), "object").and($.notNullish),
-        function*(record) {
-          yield* $.return($.hasOwn(record, "name"))
-        },
-      )
-      return false
+  return yield* $.fn("polynomial", {
+    params: [$.param("x", $.Number)],
+    body: function*({ x }) {
+      const cube = yield* savedPower(x, 3)
+      const square = yield* savedPower(x, 2)
+      return $.add(cube, square)
     },
   })
 })
 ```
 
-Use `$.external<Console>("console")` when only the stage-1 type is available. For a namespace import, pass `{ from: "node:path" }` after the local name or its type node. Guards that inspect fields need an object type that describes those fields. Use `$.instanceOf` with a constructor and a named type such as `$.External<Date>("Date")` to narrow a class instance.
+```ts
+function polynomial(x: number) {
+  const tmp = 1 * x * x * x
+  const tmp_2 = 1 * x * x
+  return tmp + tmp_2
+}
+```
 
-Plain values, including `null`, lift inside expressions. Use `$.undefined` for a stage-2 value and `$.Undefined` for its type. A function body with a bare `return` has no final value.
+## Stage-2 types, methods, and guards
 
-## Consuming a program
+Construct generic stage-2 types, invoke methods directly on typed expressions, and narrow `unknown` values with guards:
 
-`ts-macros/emit` exports `emitTs` and `emitJs`. The same program can go to an interpreter through `ts-macros/ir`, which exports `walk`, `validateScopes`, `sameType`, and the node types. Built statements contain plain nodes. To inspect a standalone expression, import `nodeOf` from `ts-macros/ir` and read fields such as `nodeOf(expr).kind`. The policy example serializes and evaluates the built statements. [Policy example](examples/policy/README.md)
+```ts
+const program = $.build(function*() {
+  const Result = yield* $.type("Result", {
+    params: [$.TypeParam("T"), $.TypeParam("E")],
+    body: ({ T, E }) =>
+      $.Union(
+        $.Object({ ok: $.Literal(true), value: T }),
+        $.Object({ ok: $.Literal(false), error: E }),
+      ),
+  })
+
+  yield* $.fn("parseName", {
+    params: [$.param("input", $.Unknown)],
+    returns: Result($.String, $.String),
+    body: function*({ input }) {
+      yield* $.if($.isTypeof(input, "string"), function*(text) {
+        const trimmed = yield* $.const("trimmed", text.trim())
+        yield* $.if($.neq(trimmed, ""), function*() {
+          yield* $.return($.object({ ok: true, value: trimmed }))
+        })
+      }, "text")
+      return $.object({ ok: false, error: "expected a non-empty string" })
+    },
+  })
+})
+```
+
+```ts
+type Result<T, E> = { ok: true; value: T } | { ok: false; error: E }
+function parseName(input: unknown): Result<string, string> {
+  if (typeof input === "string") {
+    const text: string = input
+    const trimmed = text.trim()
+    if (trimmed !== "") {
+      return { ok: true, value: trimmed }
+    }
+  }
+  return { ok: false, error: "expected a non-empty string" }
+}
+```
+
+## One program, many consumers
+
+A built program is plain IR data:
+
+- **`ts-macros/emit`** emits TypeScript (`emitTs`) or JavaScript (`emitJs`).
+- **`ts-macros/ir`** lets you walk, serialize, analyze, or interpret the same program without emitting source at all.
 
 ## Explore
 
-Run the [repository example](examples/typed-construction.ts) with Node 24 and pnpm:
+Requires Node 24 and pnpm:
 
 ```sh
 pnpm install
 node examples/typed-construction.ts
 ```
 
-For larger applications, see the [schema validator](examples/validation/demo.ts) and [in-memory query compiler](examples/memq/demo.ts).
+Examples in this repository:
+
+- [staging.ts](examples/staging.ts) — unrolling stage-1 loops with hygienic bindings
+- [result.ts](examples/result.ts), [requests.ts](examples/requests.ts), [types.ts](examples/types.ts) — generic, mapped, and conditional stage-2 types
+- [externals.ts](examples/externals.ts) — calling stage-2 externals
+- [validation](examples/validation/README.md) — compiles a schema into a specialized JavaScript validator
+- [memq](examples/memq/demo.ts) — compiles typed query plans into specialized in-memory loops
+- [policy](examples/policy/README.md) — serializes typed rules as JSON and feeds five interpreters (`evaluate`, `analyze`, `explain`, `coverage`, `solve`)
